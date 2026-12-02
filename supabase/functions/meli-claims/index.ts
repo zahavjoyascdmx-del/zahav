@@ -1,6 +1,6 @@
 // Edge Function: reclamos de Mercado Libre.
 // POST { kind: "sync" | "actions" | "reputation" | "all" } con el header x-sync-key.
-//  * sync: reclamos abiertos + los de los últimos 90 días (detalle, si afectan la reputación, mensajes, devoluciones)
+//  * sync: reclamos abiertos + los cerrados de los últimos 70 días, re-revisados una vez al día (detalle, si afectan la reputación, mensajes, devoluciones)
 //          y el envío fresco de cada orden reclamada (fecha de entrega = evidencia).
 //  * actions: ejecuta las acciones pendientes de meli_claim_actions (mensajes, disputa, devolución, reembolso, revisión).
 //  * reputation: guarda la foto del día de la reputación (/users/me).
@@ -133,39 +133,64 @@ function sellerActions(c: Any): Any[] {
   return p?.available_actions ?? [];
 }
 
-async function claimIds(stats: Any): Promise<number[]> {
+// Los reclamos cerrados se vuelven a revisar (afecta reputación, estado, resolución) mientras sigan dentro de la
+// ventana de reputación de ML (60 días; damos margen hasta 70), como mucho una vez al día por reclamo.
+const RECHECK_DAYS = 70;
+const RECHECK_EVERY_MS = 23 * 3600_000;
+type Known = { status: string; synced_at: string | null; date_created: string | null };
+
+/** ¿Hay que volver a pedir a ML este reclamo? Los abiertos y los desconocidos siempre; los cerrados recientes, una vez al día. */
+function needsSync(id: number, known: Map<number, Known>, open: Set<number>): boolean {
+  const k = known.get(id);
+  if (!k || k.status !== "closed" || open.has(id)) return true;
+  const created = k.date_created ? new Date(k.date_created).getTime() : 0;
+  if (Date.now() - created > RECHECK_DAYS * 86400_000) return false;
+  const synced = k.synced_at ? new Date(k.synced_at).getTime() : 0;
+  return Date.now() - synced > RECHECK_EVERY_MS;
+}
+
+async function claimIds(stats: Any, known: Map<number, Known>): Promise<{ ids: number[]; open: Set<number> }> {
   const ids = new Set<number>();
-  // 1) Abiertos (todos) y 2) recientes, por la búsqueda de la API.
-  // La doc recomienda filtrar siempre por el vendedor como respondent (status=opened solo es caro y pega con el rate limit).
-  const me = `players.role=respondent&players.user_id=${creds!.meli_user_id}`;
-  // Los cerrados recientes salen de las órdenes (mediations); el filtro range de la doc da 400 en MLM.
-  for (const q of [`${me}&status=opened`]) {
+  const open = new Set<number>();
+  const cutoff = Date.now() - RECHECK_DAYS * 86400_000;
+  // Búsqueda de la API. Los filtros del vendedor son player_role / player_user_id: ML ignora players.role / players.user_id
+  // (sin otro filtro responde 400 atLeastOneFilterProvided) y el filtro range da 400 en MLM.
+  const me = `player_role=respondent&player_user_id=${creds!.meli_user_id}`;
+  const searches: { q: string; open: boolean }[] = [
+    { q: `${me}&status=opened`, open: true },
+    // Cerrados, del más nuevo al más viejo: paginar hasta salir de la ventana de revisión.
+    { q: `${me}&status=closed&sort=date_created:desc`, open: false },
+  ];
+  for (const s of searches) {
     try {
       for (let offset = 0; offset < 2000 && timeLeft() > 60_000; offset += 100) {
-        const r = await get(`/post-purchase/v1/claims/search?${q}&limit=100&offset=${offset}`);
+        const r = await get(`/post-purchase/v1/claims/search?${s.q}&limit=100&offset=${offset}`);
         const data: Any[] = r?.data ?? [];
-        for (const c of data) ids.add(Number(c.id));
-        if (data.length < 100) break;
+        let older = false;
+        for (const c of data) {
+          if (!s.open && c.date_created && new Date(c.date_created).getTime() < cutoff) { older = true; continue; }
+          ids.add(Number(c.id));
+          if (s.open) open.add(Number(c.id));
+        }
+        if (data.length < 100 || older) break;
       }
     } catch (e) {
-      // 403 = sin permiso: lo maneja syncClaims. Otro error (p. ej. formato de range): seguir con lo que haya.
+      // 403 = sin permiso: lo maneja syncClaims. Otro error: seguir con lo que haya.
       if (e instanceof MeliError && e.status === 403) throw e;
       stats.busqueda_error = String(e).slice(0, 300);
     }
   }
-  // 3) Los que traen las órdenes (mediations) y aún no tenemos o siguen abiertos.
+  // Los que traen las órdenes (mediations): por si la búsqueda falla o no los devuelve.
   const { data: ords } = await sb.from("meli_orders").select("raw->mediations").gte("date_created", new Date(Date.now() - 90 * 86400_000).toISOString()).not("raw->mediations", "is", null);
-  const { data: known } = await sb.from("meli_claims").select("claim_id,status");
-  const closed = new Set((known ?? []).filter((k) => k.status === "closed").map((k) => Number(k.claim_id)));
-  for (const o of (ords ?? []) as Any[]) for (const m of (o.mediations ?? [])) if (m?.id && !closed.has(Number(m.id))) ids.add(Number(m.id));
+  for (const o of (ords ?? []) as Any[]) for (const m of (o.mediations ?? [])) if (m?.id) ids.add(Number(m.id));
+  // Los cerrados recientes que ya tenemos, aunque ninguna de las fuentes anteriores los traiga.
+  for (const [id, k] of known) if (k.status === "closed" && k.date_created && new Date(k.date_created).getTime() >= cutoff) ids.add(id);
   stats.reclamos_encontrados = ids.size;
-  return [...ids];
+  return { ids: [...ids].filter((id) => needsSync(id, known, open)), open };
 }
 
-async function syncClaim(id: number, prev: Map<number, string>) {
+async function syncClaim(id: number) {
   const c = await get(`/post-purchase/v1/claims/${id}`);
-  // Un reclamo cerrado que ya teníamos cerrado no cambia: no gastar llamadas.
-  if (c.status === "closed" && prev.get(id) === "closed") return;
   const [aff, det, msgs, rs, rets] = await Promise.all([
     getOpt(`/post-purchase/v1/claims/${id}/affects-reputation`).catch(() => null),
     getOpt(`/post-purchase/v1/claims/${id}/detail`).catch(() => null),
@@ -210,9 +235,12 @@ async function syncClaim(id: number, prev: Map<number, string>) {
 }
 
 async function syncClaims(stats: Any, errors: string[]) {
+  const { data: rows, error: kErr } = await sb.from("meli_claims").select("claim_id,status,synced_at,date_created");
+  if (kErr) throw new Error("meli_claims: " + kErr.message);
+  const known = new Map<number, Known>((rows ?? []).map((k) => [Number(k.claim_id), { status: String(k.status), synced_at: k.synced_at, date_created: k.date_created }]));
   let ids: number[];
   try {
-    ids = await claimIds(stats);
+    ({ ids } = await claimIds(stats, known));
   } catch (e) {
     if (e instanceof MeliError && e.status === 403) {
       await setEstado("sin_permiso");
@@ -221,13 +249,14 @@ async function syncClaims(stats: Any, errors: string[]) {
     }
     throw e;
   }
-  const { data: known } = await sb.from("meli_claims").select("claim_id,status");
-  const prev = new Map((known ?? []).map((k) => [Number(k.claim_id), String(k.status)]));
+  // Primero abiertos y nuevos; los cerrados a re-revisar al final (si no alcanza el tiempo, siguen pendientes en la próxima corrida).
+  ids.sort((a, b) => Number(known.get(a)?.status === "closed") - Number(known.get(b)?.status === "closed"));
+  stats.cerrados_a_revisar = ids.filter((id) => known.get(id)?.status === "closed").length;
   let ok = 0, i = 0;
   const workers = Array.from({ length: 4 }, async () => {
     while (i < ids.length && timeLeft() > 8_000) {
       const id = ids[i++];
-      try { await syncClaim(id, prev); ok++; } catch (e) { errors.push(String(e).slice(0, 300)); }
+      try { await syncClaim(id); ok++; } catch (e) { errors.push(String(e).slice(0, 300)); }
     }
   });
   await Promise.all(workers);
@@ -319,7 +348,7 @@ async function runActions(stats: Any, errors: string[]) {
     touched.add(Number(a.claim_id));
   }
   // Refrescar los reclamos tocados para ver el nuevo estado y plazos.
-  for (const id of touched) { try { await syncClaim(id, new Map()); } catch (e) { errors.push(String(e).slice(0, 200)); } }
+  for (const id of touched) { try { await syncClaim(id); } catch (e) { errors.push(String(e).slice(0, 200)); } }
   stats.acciones = done;
 }
 
