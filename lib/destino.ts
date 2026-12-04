@@ -9,7 +9,7 @@ export function destinoSeguro(v: unknown): string {
   try {
     const base = "https://app.local";
     const u = new URL(s, base);
-    if (u.origin !== base || u.pathname.startsWith("/login")) return "/";
+    if (u.origin !== base || u.pathname.startsWith("//") || u.pathname.startsWith("/login")) return "/";
     return u.pathname + u.search + u.hash;
   } catch {
     return "/";
