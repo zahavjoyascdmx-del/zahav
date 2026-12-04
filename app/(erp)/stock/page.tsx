@@ -20,7 +20,7 @@ const sortVar = <T extends { color: string | null; talla: string | null }>(a: T,
   (a.color ?? "").localeCompare(b.color ?? "") || tallaNum(a.talla) - tallaNum(b.talla);
 
 function Estado({ s }: { s: string | null }) {
-  return <span className={`tag ${s === "active" ? "ok" : s === "paused" ? "warn" : "neutral"}`}>{s === "active" ? "activa" : s === "paused" ? "pausada" : s ?? "—"}</span>;
+  return <span className={`tag ${s === "active" ? "ok" : s === "paused" ? "warn" : "neutral"}`}>{({ active: "activa", paused: "pausada", closed: "cerrada", under_review: "en revisión", inactive: "inactiva" } as Record<string, string>)[s ?? ""] ?? s ?? "—"}</span>;
 }
 
 export default async function StockPage() {

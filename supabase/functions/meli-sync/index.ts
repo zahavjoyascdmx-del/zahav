@@ -1,5 +1,5 @@
 // Edge Function: sincronización con Mercado Libre.
-// Se invoca con POST { kind: "incremental" | "daily" | "full_ops_backfill" | "items" | "stock" | "orders" | "backfill" | "shipments" | "payments" | "visits" | "ads" | "ads_backfill" | "billing" | "token" | "full" }
+// Se invoca con POST { kind: "incremental" | "daily" | "full_ops_backfill" | "payments_refresh" | "items" | "stock" | "orders" | "backfill" | "shipments" | "payments" | "visits" | "ads" | "ads_backfill" | "billing" | "token" | "full" }
 // y el header x-sync-key (clave guardada en private.sync_secrets).
 import { createClient } from "npm:@supabase/supabase-js@2.49.0";
 
@@ -299,13 +299,21 @@ const minFecha = (a: string | undefined, b: string) => (a && a < b ? a : b);
 
 /** Inventarios con señal de envío a Full entre `desde` y hoy: algo en tránsito, o que subió lo disponible + en tránsito. */
 async function inventariosConMovimiento(desde: string): Promise<Map<string, string>> {
-  const { data, error } = await sb.from("meli_stock_snapshots")
-    .select("snapshot_date,inventory_id,available,in_transit")
-    .gte("snapshot_date", addDays(desde, -1)).order("snapshot_date", { ascending: true }).limit(20000);
-  if (error) throw new Error(error.message);
+  // PostgREST entrega máx. 1,000 filas por consulta: se pagina hasta traer todas.
+  const data: { snapshot_date: string; inventory_id: string; available: number; in_transit: number }[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data: page, error } = await sb.from("meli_stock_snapshots")
+      .select("snapshot_date,inventory_id,available,in_transit")
+      .gte("snapshot_date", addDays(desde, -1))
+      .order("snapshot_date", { ascending: true }).order("inventory_id", { ascending: true })
+      .range(from, from + 999);
+    if (error) throw new Error(error.message);
+    data.push(...(page ?? []));
+    if (!page || page.length < 1000) break;
+  }
   const prev = new Map<string, number>();
   const out = new Map<string, string>(); // inventory_id -> primera fecha con movimiento
-  for (const r of data ?? []) {
+  for (const r of data) {
     const inv = r.inventory_id as string;
     const d = r.snapshot_date as string;
     const t = Number(r.available) + Number(r.in_transit);
@@ -508,12 +516,30 @@ async function syncShipments(stats: Json, errors: string[], limit: number) {
 }
 
 // ---------------------------------------------------------------- pagos (Mercado Pago)
-async function syncPayments(stats: Json, errors: string[], limit: number) {
-  const { data: pending, error } = await sb.rpc("pending_payments", { p_limit: limit });
+// Estados que todavía pueden cambiar (un reclamo o una mediación los mueve a approved / refunded / cancelled).
+const PAGO_NO_FINAL = ["pending", "in_process", "in_mediation", "authorized"];
+
+/**
+ * Pagos nuevos de órdenes pagadas (pending_payments) y, además, los `refresh` pagos sin estado final más
+ * antiguos, aunque su orden esté cancelada (antes se quedaban "in_mediation" para siempre).
+ */
+async function syncPayments(stats: Json, errors: string[], limit: number, refresh = 0) {
+  const { data: nuevos, error } = await sb.rpc("pending_payments", { p_limit: limit });
   if (error) throw new Error(error.message);
+  // deno-lint-ignore no-explicit-any
+  const lista = new Map<string, any>(((nuevos ?? []) as any[]).map((p) => [String(p.payment_id), p]));
+  let porRefrescar = 0;
+  if (refresh > 0) {
+    const { data: viejos, error: e2 } = await sb.from("meli_payments").select("payment_id,order_id")
+      .in("status", PAGO_NO_FINAL).order("synced_at", { ascending: true }).limit(refresh);
+    if (e2) errors.push("pagos por refrescar: " + e2.message);
+    for (const p of viejos ?? []) if (!lista.has(String(p.payment_id))) { lista.set(String(p.payment_id), p); porRefrescar++; }
+  }
+  const pending = [...lista.values()];
   const rows: Json[] = [];
   // deno-lint-ignore no-explicit-any
-  await pool((pending ?? []) as any[], 5, async (p) => {
+  await pool(pending as any[], 5, async (p) => {
+    if (timeLeft() < 15_000) return;
     const pay = await meli(`https://api.mercadopago.com/v1/payments/${p.payment_id}`, 0, {}, true);
     if (!pay) return;
     rows.push({
@@ -535,7 +561,8 @@ async function syncPayments(stats: Json, errors: string[], limit: number) {
   }, errors);
   await upsert("meli_payments", rows);
   stats.payments = rows.length;
-  stats.payments_pending = (pending?.length ?? 0) - rows.length;
+  stats.payments_pending = pending.length - rows.length;
+  if (refresh > 0) stats.payments_refrescados = porRefrescar;
 }
 
 // ---------------------------------------------------------------- visitas
@@ -682,6 +709,17 @@ async function syncBilling(stats: Json, errors: string[], periods: number, keys?
   if (!list.length) {
     const r = await billingGet(`/billing/integration/monthly/periods?group=ML&document_type=BILL&offset=0&limit=${periods}`);
     list = (r?.results ?? []).map((p: Json) => String(p.key));
+    // Primeros 10 días del mes: el mes anterior todavía se está cerrando (cargos tardíos, factura sin pagar).
+    // Va primero para que no se quede sin tiempo detrás del mes en curso; se repite hasta que la factura quede pagada.
+    const hoy = cdmxDate();
+    const anterior = addDays(hoy.slice(0, 8) + "01", -1).slice(0, 8) + "01";
+    if (Number(hoy.slice(8, 10)) <= 10) {
+      const { data: per } = await sb.from("meli_billing_periods").select("unpaid_amount,synced_at").eq("period_key", anterior).maybeSingle();
+      const cerrado = per && Number(per.unpaid_amount) === 0 && String(per.synced_at).slice(0, 10) > hoy.slice(0, 8) + "05";
+      list = list.filter((k) => k !== anterior);
+      if (!cerrado) list.unshift(anterior);
+      stats.billing_mes_anterior = cerrado ? "cerrado" : "pendiente";
+    }
   }
   let total = 0;
   for (const key of list) {
@@ -768,21 +806,28 @@ Deno.serve(async (req: Request) => {
     await loadCreds();
     const has = (...k: string[]) => k.includes(kind);
     if (has("items", "daily", "full")) await syncItems(stats, errors);
-    if (has("stock", "incremental", "daily", "full")) {
-      await syncStock(stats, errors);
-      await syncOperations(stats, errors, kind === "incremental" ? 35_000 : 60_000);
-    }
+    if (has("stock", "incremental", "daily", "full")) await syncStock(stats, errors);
     // Recuperar huecos de operaciones de Full: { kind: "full_ops_backfill", from: "2026-11-28" }. Se repite hasta que no queden pendientes.
     if (has("full_ops_backfill")) await syncOperations(stats, errors, 100_000, String(body.from ?? addDays(cdmxDate(), -7)));
-    if (has("orders", "incremental", "full")) await syncOrdersIncremental(stats, Number(body.days ?? 60));
+    // Cada hora: 7 días hacia atrás (cambios de estado recientes). Una vez al día hay una corrida "orders" de 60 días.
+    if (has("orders", "incremental", "full")) await syncOrdersIncremental(stats, Number(body.days ?? (kind === "incremental" ? 7 : 60)));
     if (has("backfill")) await syncOrdersBackfill(stats, body.from);
     if (has("shipments", "incremental", "backfill", "full")) await syncShipments(stats, errors, Number(body.limit ?? 150));
-    if (has("payments", "incremental", "full")) await syncPayments(stats, errors, Number(body.limit ?? 150));
+    if (has("payments", "incremental", "full", "payments_refresh")) {
+      const refresh = kind === "payments_refresh" ? 2000 : kind === "incremental" ? 40 : 300;
+      await syncPayments(stats, errors, Number(body.limit ?? 150), refresh);
+    }
     if (has("visits", "daily", "full")) await syncVisits(stats, errors);
     if (has("ads", "daily", "full")) await syncAds(stats, errors, Number(body.days ?? 3));
     // Cada hora: gasto de hoy y estado de los anuncios (para el aviso de publicidad sin stock en Full).
     if (has("incremental")) await syncAds(stats, errors, 1);
     if (has("ads_backfill")) await syncAdsBackfill(stats, errors);
+    // Operaciones de Full al final: ML las limita mucho y no deben quitarle tiempo a órdenes y pagos.
+    if (has("stock", "incremental", "daily", "full")) {
+      const budget = Math.max(0, Math.min(kind === "incremental" ? 35_000 : 60_000, timeLeft() - 20_000));
+      if (budget > 5_000) await syncOperations(stats, errors, budget);
+      else errors.push("operaciones Full: sin tiempo en esta corrida, se consultan en la siguiente");
+    }
     if (has("billing")) {
       try {
         await syncBilling(stats, errors, Number(body.periods ?? 2), Array.isArray(body.keys) ? body.keys.map(String) : undefined);

@@ -7,7 +7,7 @@ import { CANALES, ESTADOS, METODOS, diasAtraso, folio, folioRecibo, piezaTexto, 
 import { CopyLink } from "@/components/CopyLink";
 import { BotonConfirmar } from "@/components/BotonConfirmar";
 import { CostoSugerido, type PrecioOro, type ProdCosto } from "@/components/CostoSugerido";
-import { actualizarVenta, agregarPago, cambiarEstado, eliminarPago, eliminarVenta } from "../actions";
+import { actualizarVenta, agregarPago, anularEnlace, cambiarEstado, eliminarPago, eliminarVenta } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -45,11 +45,19 @@ export default async function VentaPage({ params, searchParams }: { params: Prom
           <a className="btn" href={`/directas/${v.id}/pdf`} target="_blank" rel="noreferrer">Ver PDF</a>
           <a className="btn secondary" href={whatsappUrl(v.telefono, msgPedido)} target="_blank" rel="noreferrer">Enviar por WhatsApp</a>
           <CopyLink url={linkPedido} label="Copiar link para el cliente" />
+          <form action={anularEnlace}>
+            <input type="hidden" name="id" value={v.id} />
+            <BotonConfirmar className="btn secondary"
+              mensaje="¿Anular el enlace? El link del pedido y los de sus recibos que ya mandaste dejarán de abrir. Después puedes mandar el link nuevo.">
+              Anular enlace
+            </BotonConfirmar>
+          </form>
         </div>
       </div>
 
       {ok === "guardado" && <p className="notice" style={{ background: "var(--calm-bg)", color: "var(--calm)" }}>Cambios guardados.</p>}
       {ok === "pago" && <p className="notice" style={{ background: "var(--calm-bg)", color: "var(--calm)" }}>Pago registrado. Ya puedes descargar su recibo.</p>}
+      {ok === "enlace" && <p className="notice" style={{ background: "var(--calm-bg)", color: "var(--calm)" }}>Enlace anulado: los links anteriores ya no abren. Comparte el nuevo si hace falta.</p>}
       {ok === "estado" && <p className="notice" style={{ background: "var(--calm-bg)", color: "var(--calm)" }}>Estado actualizado.</p>}
       {error === "monto" && <p className="error">Captura un monto mayor a cero.</p>}
       {atraso > 0 && <p className="error">⚠ Este pedido va {atraso} días tarde: se prometió para el {fechaCorta(v.entrega_estimada)}. Si ya tiene nueva fecha, cámbiala abajo.</p>}

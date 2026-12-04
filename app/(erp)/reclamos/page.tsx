@@ -2,7 +2,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { Kpi } from "@/components/Kpi";
 import { fechaCorta, fechaHora, num, pct } from "@/lib/format";
-import { plan, UMBRALES, type Reclamo } from "@/lib/reclamos";
+import { nivelEs, plan, UMBRALES, type Reclamo } from "@/lib/reclamos";
 import { sincronizarReclamos } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -37,10 +37,13 @@ export default async function ReclamosPage({ searchParams }: { searchParams: Pro
   const sinPermiso = estado.data?.value === "sin_permiso" || (!rows.length && estado.data?.value !== "ok");
   const conReclamo = (sinApi.data ?? []).filter((o) => Array.isArray(o.mediations) && o.mediations.length);
 
-  const ventas = Number(hoy?.ventas_60 ?? 0);
   const realRate = Number(hoy?.reclamos_real_rate ?? 0);
   const realN = Number(hoy?.reclamos_real ?? 0);
-  const verdeMax = Math.floor(ventas * 0.015);
+  // ML no divide entre las "ventas concretadas" que muestra (ventas_60), sino entre sus propias ventas del periodo:
+  // se deduce de su propio cálculo (reclamos / porcentaje). Si no hay reclamos, se usa ventas_60.
+  const periodo = String(hoy?.raw?.metrics?.claims?.period ?? "60 days").replace("days", "días");
+  const ventas = realN > 0 && realRate > 0 ? Math.round(realN / realRate) : Number(hoy?.ventas_60 ?? 0);
+  const verdeMax = Math.floor(ventas * 0.015 + 1e-9);
   const nivelReal = UMBRALES.find((u) => realRate <= u.max)?.nivel ?? "Rojo";
 
   return (
@@ -67,9 +70,9 @@ export default async function ReclamosPage({ searchParams }: { searchParams: Pro
 
       {hoy && (
         <div className="grid grid-4" style={{ marginBottom: 14 }}>
-          <Kpi label="Reclamos que cuentan (60 d)" value={`${num(realN)} · ${pct(realRate)}`} sub={`de ${num(ventas)} ventas · nivel real ${nivelReal}`} />
-          <Kpi label="Máximo para verde (1.5%)" value={num(verdeMax)} sub={realN > verdeMax ? `te sobran ${num(realN - verdeMax)} reclamos` : `margen de ${num(verdeMax - realN)}`} />
-          <Kpi label="Color que ves / real" value={`${hoy.level_id ?? "—"}`} sub={`real: ${hoy.real_level ?? "—"}`} />
+          <Kpi label={`Reclamos que cuentan (${periodo})`} value={`${num(realN)} · ${pct(realRate)}`} sub={`ML los divide entre unas ${num(ventas)} ventas · nivel real ${nivelReal}`} />
+          <Kpi label="Máximo para verde (1.5%)" value={num(verdeMax)} sub={realN > verdeMax ? `te pasas por ${num(realN - verdeMax)} ${realN - verdeMax === 1 ? "reclamo" : "reclamos"}` : `margen de ${num(verdeMax - realN)}`} />
+          <Kpi label="Color que ves / real" value={nivelEs(hoy.level_id)} sub={`real: ${nivelEs(hoy.real_level)}`} />
           <Kpi label="Protección termina" value={hoy.protection_end_date ? fechaCorta(hoy.protection_end_date) : "—"} sub="después se ve la reputación real" />
         </div>
       )}

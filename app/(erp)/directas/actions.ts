@@ -106,3 +106,19 @@ export async function eliminarVenta(fd: FormData) {
   revalidatePath("/directas");
   redirect("/directas");
 }
+
+/** Anula los enlaces públicos del pedido y de sus recibos: se generan tokens nuevos y los links anteriores dejan de abrir. */
+export async function anularEnlace(fd: FormData) {
+  const id = Number(fd.get("id"));
+  if (!id) return;
+  const supabase = await createClient();
+  const { error } = await supabase.from("direct_sales").update({ share_token: crypto.randomUUID() }).eq("id", id);
+  if (error) throw new Error(error.message);
+  const { data: pagos } = await supabase.from("direct_sale_payments").select("id").eq("sale_id", id);
+  for (const p of pagos ?? []) {
+    const { error: e } = await supabase.from("direct_sale_payments").update({ share_token: crypto.randomUUID() }).eq("id", p.id);
+    if (e) throw new Error(e.message);
+  }
+  revalidatePath(`/directas/${id}`);
+  redirect(`/directas/${id}?ok=enlace`);
+}

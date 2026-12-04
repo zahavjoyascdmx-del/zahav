@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { fechaHora } from "@/lib/format";
+import { RefrescarAlVolver } from "@/components/RefrescarAlVolver";
 
 type Fila = { tipo: string; fecha: string | null; limiteHoras: number; nota?: string };
 
@@ -49,6 +50,7 @@ export async function DatosAlDia() {
 
   return (
     <details className="datos-al-dia" style={{ marginTop: 4 }}>
+      <RefrescarAlVolver />
       <summary className="muted" style={{ cursor: "pointer" }}>
         {malos.length ? (
           <span style={{ color: "var(--alarm)", fontWeight: 600 }}>

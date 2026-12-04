@@ -23,6 +23,13 @@ export const UMBRALES = [
   { nivel: "Naranja", max: 0.06 },
 ];
 
+/** Nivel de reputación de ML en español ("4_light_green" → "Verde claro", "yellow" → "Amarillo"). */
+export function nivelEs(id: string | null | undefined): string {
+  if (!id) return "—";
+  const k = id.replace(/^\d_/, "");
+  return ({ red: "Rojo", orange: "Naranja", yellow: "Amarillo", light_green: "Verde claro", green: "Verde" } as Record<string, string>)[k] ?? id;
+}
+
 export type Reclamo = {
   claim_id: number; order_id: number | null; type: string | null; stage: string | null; status: string | null;
   reason_id: string | null; reason_name: string | null; reason_detail: string | null;
