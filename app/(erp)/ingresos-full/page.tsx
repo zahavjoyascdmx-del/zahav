@@ -1,9 +1,12 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { addDays, fechaCorta, num, todayCdmx } from "@/lib/format";
-import { aplicarEnviosFull, guardarColecta, ignorarLlegada, revisarAlertaFull } from "../bodega/actions";
+import { guardarColecta, ignorarLlegada, revisarAlertaFull } from "../bodega/actions";
+import { revisarEnviosFull } from "./actions";
+import { AvisoSync } from "@/components/AvisoSync";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 type Ingreso = { fecha: string; inventory_id: string; variant_id: number | null; piezas: number };
 type Variante = { id: number; color: string; talla: string; products: { name: string } | null };
@@ -20,8 +23,8 @@ const tallaNum = (t: string) => { const n = parseFloat(t.replace(/[^0-9.]/g, "")
  * Lo que llegó a Full por día y talla, según la foto diaria de stock (disponible + en traslado).
  * Cada día con al menos `full_ingreso_minimo` piezas es la llegada de una colecta; lo demás son devoluciones o ajustes.
  */
-export default async function IngresosFullPage({ searchParams }: { searchParams: Promise<{ mes?: string; ver?: string }> }) {
-  const { mes: mesParam, ver } = await searchParams;
+export default async function IngresosFullPage({ searchParams }: { searchParams: Promise<{ mes?: string; ver?: string; sync?: string }> }) {
+  const { mes: mesParam, ver, sync } = await searchParams;
   const hoy = todayCdmx();
   const mes = /^\d{4}-\d{2}$/.test(mesParam ?? "") ? mesParam! : hoy.slice(0, 7);
   const desdeMes = `${mes}-01`, hastaMes = finMes(mes);
@@ -94,9 +97,10 @@ export default async function IngresosFullPage({ searchParams }: { searchParams:
           <Link className="chip" href={href(mesMas(mes, -1))}>← {nombreMes(mesMas(mes, -1))}</Link>
           <span className="chip active">{nombreMes(mes)}</span>
           {mes < hoy.slice(0, 7) && <Link className="chip" href={href(mesMas(mes, 1))}>{nombreMes(mesMas(mes, 1))} →</Link>}
-          <form action={aplicarEnviosFull}><button className="btn small secondary" type="submit">Revisar ahora</button></form>
+          <form action={revisarEnviosFull}><input type="hidden" name="volver" value={href(mes)} /><button className="btn small secondary" type="submit">Revisar ahora</button></form>
         </div>
       </div>
+      <AvisoSync r={sync} />
 
       <div className="card" style={{ marginBottom: 14 }}>
         <div className="kpi-row">

@@ -26,7 +26,6 @@ export default async function VentaPage({ params, searchParams }: { params: Prom
   const lista = (pagos.data ?? []) as Pago[];
   const saldo = Number(v.precio_total) - Number(v.pagado);
   const hoy = todayCdmx();
-  const cerrado = ["entregada", "cancelada"].includes(v.estado);
   const atraso = diasAtraso(v, hoy);
   const h = await headers();
   const origin = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host")}`;
@@ -38,7 +37,7 @@ export default async function VentaPage({ params, searchParams }: { params: Prom
       <div className="page-head">
         <div>
           <div className="muted"><Link href="/directas">← Ventas directas</Link></div>
-          <h1>Pedido {folio(v.id)} <span className={`tag ${ESTADOS[v.estado]?.cls ?? "neutral"}`} style={{ verticalAlign: "middle", marginLeft: 8 }}>{ESTADOS[v.estado]?.label}</span></h1>
+          <h1>Pedido {folio(v.id)} <span className={`tag ${ESTADOS[v.estado]?.cls ?? "neutral"}`} style={{ verticalAlign: "middle", marginLeft: 8 }}>{ESTADOS[v.estado]?.label}</span>{v.estado !== "cancelada" && saldo <= 0 && <span className="tag ok" style={{ verticalAlign: "middle", marginLeft: 6 }}>Pagada</span>}</h1>
           <div className="muted">{v.cliente} · {fechaCorta(v.fecha)} · {v.canal}</div>
         </div>
         <div className="chips">
@@ -60,6 +59,8 @@ export default async function VentaPage({ params, searchParams }: { params: Prom
       {ok === "enlace" && <p className="notice" style={{ background: "var(--calm-bg)", color: "var(--calm)" }}>Enlace anulado: los links anteriores ya no abren. Comparte el nuevo si hace falta.</p>}
       {ok === "estado" && <p className="notice" style={{ background: "var(--calm-bg)", color: "var(--calm)" }}>Estado actualizado.</p>}
       {error === "monto" && <p className="error">Captura un monto mayor a cero.</p>}
+      {error === "excede" && <p className="error">El pago es mayor al saldo ({mxn(saldo)}). Captura como máximo el saldo.</p>}
+      {error === "cancelada" && <p className="error">El pedido está cancelado: no se pueden registrar pagos.</p>}
       {atraso > 0 && <p className="error">⚠ Este pedido va {atraso} días tarde: se prometió para el {fechaCorta(v.entrega_estimada)}. Si ya tiene nueva fecha, cámbiala abajo.</p>}
       {v.costo == null && v.estado !== "cancelada" && <p className="notice">Este pedido no tiene costo, por eso no suma a la utilidad. <a href="#costo">Captura gramos, proveedor y piedra</a>: el costo se calcula solo.</p>}
 
@@ -117,10 +118,10 @@ export default async function VentaPage({ params, searchParams }: { params: Prom
               </tbody>
             </table>
           </div>
-          {!cerrado && (
+          {v.estado !== "cancelada" && saldo > 0 && (
             <form action={agregarPago} className="form-grid" style={{ marginTop: 14, gridTemplateColumns: "repeat(2, minmax(0,1fr))" }}>
               <input type="hidden" name="id" value={v.id} />
-              <label>Monto<input name="monto" type="number" step="0.01" min="0.01" required placeholder={saldo > 0 ? String(saldo) : "0"} /></label>
+              <label>Monto<input name="monto" type="number" step="0.01" min="0.01" max={saldo} inputMode="decimal" required placeholder={String(saldo)} /></label>
               <label>Fecha<input type="date" name="fecha" defaultValue={hoy} /></label>
               <label>Método<select name="metodo" defaultValue="transferencia">{METODOS.map((m) => <option key={m} value={m}>{m}</option>)}</select></label>
               <label>Nota<input name="nota" placeholder="Anticipo, liquidación..." /></label>

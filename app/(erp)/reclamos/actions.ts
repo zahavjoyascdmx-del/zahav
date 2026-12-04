@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { esperarCorrida } from "@/lib/esperar-sync";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 
@@ -51,6 +52,9 @@ export async function accionReclamo(fd: FormData) {
 
 export async function sincronizarReclamos() {
   const supabase = await createClient();
-  await supabase.rpc("sync_claims");
+  const desde = new Date();
+  const { error } = await supabase.rpc("sync_claims");
+  const r = error ? "error" : await esperarCorrida(supabase, "claims_sync", desde);
   revalidatePath("/reclamos");
+  redirect(`/reclamos?sync=${r}`);
 }

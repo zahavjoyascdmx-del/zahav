@@ -178,7 +178,13 @@ async function syncClaim(id: number, prev: Map<number, string>) {
   const messages: Any[] = Array.isArray(msgs) ? msgs : (msgs?.data ?? msgs?.messages ?? []);
   messages.sort((a, b) => String(a.date_created).localeCompare(String(b.date_created)));
   const last = messages[messages.length - 1];
-  const orderId = c.resource === "order" || !c.resource ? Number(c.resource_id) : null;
+  let orderId: number | null = c.resource === "order" || !c.resource ? Number(c.resource_id) : null;
+  // Reclamos sobre un envío: se ligan a la orden de ese envío.
+  if (!orderId && c.resource === "shipment" && c.resource_id) {
+    const { data: o } = await sb.from("meli_orders").select("order_id").eq("shipping_id", Number(c.resource_id))
+      .order("order_id", { ascending: true }).limit(1).maybeSingle();
+    orderId = o?.order_id ? Number(o.order_id) : null;
+  }
 
   const { error } = await sb.from("meli_claims").upsert({
     claim_id: id, order_id: orderId, resource: c.resource ?? null, type: c.type ?? null, stage: c.stage ?? null, status: c.status ?? null,

@@ -184,7 +184,7 @@ export default async function DirectasPage({ searchParams }: { searchParams: Pro
                     <td className="num">{mxn(v.pagado)}</td>
                     <td className={`num ${saldo > 0 ? "zero" : ""}`}>{mxn(saldo)}</td>
                     <td className={atrasada ? "zero" : ""}>{v.entrega_estimada ? fechaCorta(v.entrega_estimada) : "—"}{atrasada && <div style={{ fontSize: 12 }}>{diasAtraso(v, hoy)} días tarde</div>}</td>
-                    <td><span className={`tag ${ESTADOS[v.estado]?.cls ?? "neutral"}`}>{ESTADOS[v.estado]?.label ?? v.estado}</span>{v.costo == null && v.estado !== "cancelada" && <div className="muted" style={{ fontSize: 12 }}>sin costo</div>}</td>
+                    <td><span className={`tag ${ESTADOS[v.estado]?.cls ?? "neutral"}`}>{ESTADOS[v.estado]?.label ?? v.estado}</span>{v.estado !== "cancelada" && saldo <= 0 && <span className="tag ok" style={{ marginLeft: 4 }}>Pagada</span>}{v.costo == null && v.estado !== "cancelada" && <div className="muted" style={{ fontSize: 12 }}>sin costo</div>}</td>
                   </tr>
                 );
               })}

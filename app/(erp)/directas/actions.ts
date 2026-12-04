@@ -68,6 +68,11 @@ export async function agregarPago(fd: FormData) {
   const monto = num(fd, "monto");
   if (!id || monto <= 0) redirect(`/directas/${id}?error=monto`);
   const supabase = await createClient();
+  // No se aceptan pagos mayores al saldo (se puede pagar aunque el pedido ya esté entregado).
+  const { data: v } = await supabase.from("direct_sales").select("precio_total,pagado,estado").eq("id", id).maybeSingle();
+  if (!v || v.estado === "cancelada") redirect(`/directas/${id}?error=cancelada`);
+  const saldo = Math.round((Number(v.precio_total) - Number(v.pagado)) * 100) / 100;
+  if (monto > saldo + 0.009) redirect(`/directas/${id}?error=excede&saldo=${saldo}`);
   const { error } = await supabase.from("direct_sale_payments").insert({
     sale_id: id, monto, fecha: str(fd, "fecha") ?? undefined, metodo: str(fd, "metodo") ?? "transferencia", nota: str(fd, "nota"),
   });

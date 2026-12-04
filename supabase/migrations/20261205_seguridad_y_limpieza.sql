@@ -154,6 +154,17 @@ select cron.alter_job((select jobid from cron.job where jobname = 'higgsfield-po
 select cron.schedule('meli-sync-orders-60d', '37 8 * * *',
   $$select private.call_sync('orders', '{"days": 60}'::jsonb)$$);
 
--- Facturación: en los primeros 10 días del mes, corridas extra hasta completar el mes anterior.
-select cron.schedule('meli-sync-billing-inicio-mes', '45 11,14,17 1-10 * *',
+-- Facturación: corridas de reintento el mismo día. meli-sync guarda el avance y sigue donde se quedó;
+-- si ya terminó, la corrida no consulta nada. Los días 1 a 10 el mes anterior va primero.
+select cron.schedule('meli-sync-billing-reintento', '45 11,14,17 * * *',
   $$select private.call_sync('billing', '{"periods": 2}'::jsonb)$$);
+
+-- Inventario de Full que ya no se consulta cada hora: piezas atoradas en tránsito, para que el dueño las reclame a ML.
+insert into public.settings (key, value)
+values ('full_ops_excluidos', '[{"inventory_id": "CELH42097", "motivo": "2 piezas en tránsito desde el 4-sep; reclamar a ML"}]'::jsonb)
+on conflict (key) do nothing;
+
+-- Reclamos sin orden: los de tipo envío se ligan a la orden de ese envío.
+update public.meli_claims c set order_id = o.order_id
+from (select shipping_id, min(order_id) order_id from public.meli_orders where shipping_id is not null group by shipping_id) o
+where c.order_id is null and c.resource = 'shipment' and o.shipping_id::text = c.raw->>'resource_id';

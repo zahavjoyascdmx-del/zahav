@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AvisoSync } from "@/components/AvisoSync";
 import { createClient } from "@/lib/supabase/server";
 import { Kpi } from "@/components/Kpi";
 import { fechaCorta, fechaHora, num, pct } from "@/lib/format";
@@ -6,6 +7,7 @@ import { nivelEs, plan, UMBRALES, type Reclamo } from "@/lib/reclamos";
 import { sincronizarReclamos } from "./actions";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const AFECTA: Record<string, [string, string]> = {
   si: ["bad", "Afecta"], evitable: ["warn", "Evitable 48 h"], no: ["ok", "No afecta"], desconocido: ["neutral", "Sin dato"],
@@ -18,8 +20,8 @@ function restante(iso: string | null) {
   return h < 48 ? `${Math.floor(h)} h` : `${Math.floor(h / 24)} d`;
 }
 
-export default async function ReclamosPage({ searchParams }: { searchParams: Promise<{ ver?: string }> }) {
-  const { ver } = await searchParams;
+export default async function ReclamosPage({ searchParams }: { searchParams: Promise<{ ver?: string; sync?: string }> }) {
+  const { ver, sync } = await searchParams;
   const supabase = await createClient();
   const [rep, claims, estado, sinApi] = await Promise.all([
     supabase.from("meli_reputation").select("*").order("fecha", { ascending: false }).limit(30),
@@ -55,6 +57,7 @@ export default async function ReclamosPage({ searchParams }: { searchParams: Pro
         </div>
         <form action={sincronizarReclamos}><button className="btn secondary" type="submit">Actualizar ahora</button></form>
       </div>
+      <AvisoSync r={sync} />
 
       {sinPermiso && (
         <div className="notice" style={{ marginBottom: 14 }}>
