@@ -6,8 +6,11 @@ import { addDays, fechaCorta, mxn, num, todayCdmx } from "@/lib/format";
 import { whatsappUrl } from "@/lib/directas";
 import { mesSiguiente, nombreMes } from "@/lib/reporte";
 import { estadoCuenta, estadoRecepcion, gramosEnTexto, RECEPCION, type Movimiento, type Proveedor } from "@/lib/gastos";
-import { actualizarProveedor, borrarMovimiento, completarCompra, eliminarProveedor } from "../../actions";
-import { FormCompra, FormPago } from "../../FormCompra";
+import { actualizarProveedor, borrarMovimiento, completarCompra, editarMovimiento, eliminarProveedor, guardarTelefono } from "../../actions";
+import { CompletarRenglones, FormCompra } from "../../FormCompra";
+import { FormPago } from "../../FormPago";
+import { BotonEnviar } from "@/components/BotonEnviar";
+import { METODOS } from "@/lib/directas";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +18,8 @@ const OK: Record<string, string> = {
   guardado: "Datos del proveedor guardados.",
   compra: "Compra registrada a crédito: se sumó a la deuda. Cuando llegue la mercancía, registra su llegada.",
   compra_contado: "Compra de contado registrada (con su pago). Cuando llegue la mercancía, registra su llegada.",
-  pago: "Pago registrado: se restó de la deuda.",
+  compra_anticipo: "Compra registrada con su anticipo; el resto quedó a crédito. Cuando llegue la mercancía, registra su llegada.",
+  editado: "Cambios guardados.",
   datos: "Datos de la compra guardados.",
   estado: "Estado de la compra actualizado.",
 };
@@ -60,6 +64,22 @@ export default async function ProveedorPage({ params, searchParams }: { params: 
     return { m, saldo: acumulado };
   }).reverse();
   const volver = `/gastos/proveedor/${p.id}`;
+  const { data: oroProv } = await supabase.from("products").select("id").eq("proveedor", p.nombre).not("kilates", "is", null).limit(1);
+  const provForm = [{ id: p.id, nombre: p.nombre, activo: p.activo, vendeOro: (oroProv ?? []).length > 0, plazo_dias: p.plazo_dias ?? null }];
+  // Pago rápido: igual que el último abono, lo vencido, liquidar.
+  const pagosLista = movs.filter((m) => m.tipo === "pago" && !m.compra_id);
+  const ultimoAbono = pagosLista.length ? pagosLista[pagosLista.length - 1] : null;
+  const rapidos = [
+    ...(ultimoAbono && e.saldo > 0.005 ? [{ label: "Igual que el último", monto: Math.min(Number(ultimoAbono.monto), e.saldo) }] : []),
+    ...(e.vencido > 0.005 ? [{ label: "Lo vencido", monto: e.vencido }] : []),
+    ...(e.saldo > 0.005 ? [{ label: "Liquidar", monto: e.saldo }] : []),
+  ];
+  // Estado de cuenta en texto para mandarlo por WhatsApp.
+  const textoEstado = [
+    `Hola ${p.contacto ?? p.nombre}, te comparto el estado de cuenta de ZAHAV al ${fechaCorta(hoy)}:`,
+    ...movs.slice(-8).map((m) => `${fechaCorta(m.fecha)} ${m.tipo === "compra" ? "Compra" : "Pago"} ${mxn(m.monto)}`),
+    `Saldo: ${mxn(e.saldo)}${e.proximoVence ? ` · próximo vencimiento ${fechaCorta(e.proximoVence)}` : ""}`,
+  ].join("\n");
 
   return (
     <>
@@ -69,14 +89,21 @@ export default async function ProveedorPage({ params, searchParams }: { params: 
           <h1>{p.nombre} {!p.activo && <span className="tag neutral" style={{ verticalAlign: "middle" }}>Inactivo</span>}</h1>
           <div className="muted">{[p.contacto, p.telefono, p.notas].filter(Boolean).join(" · ") || "Sin datos de contacto"}</div>
         </div>
-        {p.telefono && (
+        {p.telefono ? (
           <div className="chips">
-            <a className="btn secondary" href={whatsappUrl(p.telefono, `Hola ${p.contacto ?? p.nombre}, `)} target="_blank" rel="noreferrer">WhatsApp</a>
+            <a className="btn secondary" href={whatsappUrl(p.telefono, textoEstado)} target="_blank" rel="noreferrer">Mandar estado de cuenta por WhatsApp</a>
           </div>
+        ) : (
+          <form action={guardarTelefono} className="inline">
+            <input type="hidden" name="id" value={p.id} />
+            <input name="telefono" inputMode="tel" placeholder="Teléfono (WhatsApp)" style={{ width: 170 }} />
+            <BotonEnviar className="btn small secondary">Guardar teléfono</BotonEnviar>
+          </form>
         )}
       </div>
 
-      {ok && OK[ok] && <p className="notice" style={{ background: "var(--calm-bg)", color: "var(--calm)", marginBottom: 14 }}>{OK[ok]}</p>}
+      {ok === "pago" && <p className="aviso-ok" style={{ marginBottom: 14 }}>Pago registrado. {e.saldo > 0.005 ? `Quedan ${mxn(e.saldo)}${e.proximoVence ? `; próximo vencimiento ${fechaCorta(e.proximoVence)}` : ""}.` : "Quedó al corriente."}</p>}
+      {ok && ok !== "pago" && OK[ok] && <p className="aviso-ok" style={{ marginBottom: 14 }}>{OK[ok]}</p>}
       {error && ERR[error] && <p className="error" style={{ marginBottom: 14 }}>{ERR[error]}</p>}
 
       <div className="card" style={{ marginBottom: 14 }}>
@@ -111,11 +138,11 @@ export default async function ProveedorPage({ params, searchParams }: { params: 
 
       <details className="card acc" style={{ marginBottom: 14 }}>
         <summary><span className="acc-title"><b>Registrar compra</b><span className="muted">monto, gramos, kilataje, contado o crédito</span></span></summary>
-        <div style={{ padding: "0 16px 16px" }}><FormCompra proveedorId={p.id} hoy={hoy} volver={volver} /></div>
+        <div style={{ padding: "0 16px 16px" }}><FormCompra proveedores={provForm} proveedorId={p.id} hoy={hoy} volver={volver} /></div>
       </details>
-      <details className="card acc" style={{ marginBottom: 14 }}>
-        <summary><span className="acc-title"><b>Registrar pago</b><span className="muted">abono o liquidación (baja la deuda)</span></span></summary>
-        <div style={{ padding: "0 16px 16px" }}><FormPago proveedorId={p.id} hoy={hoy} volver={volver} sugerido={e.saldo} /></div>
+      <details className="card acc" style={{ marginBottom: 14 }} open={e.saldo > 0.005}>
+        <summary><span className="acc-title"><b>Abonar</b><span className="muted">{e.saldo > 0.005 ? `le debes ${mxn(e.saldo)}` : "al corriente"}</span></span></summary>
+        <div style={{ padding: "0 16px 16px" }}><FormPago proveedorId={p.id} hoy={hoy} volver={volver} rapidos={rapidos} metodo={ultimoAbono?.metodo ?? "transferencia"} /></div>
       </details>
 
       <div className="card tight" style={{ marginBottom: 14 }}>
@@ -149,27 +176,42 @@ export default async function ProveedorPage({ params, searchParams }: { params: 
                 {m.tipo === "compra" && <Link href={`/gastos/compra/${m.id}`} className="chip">{s === "pendiente" || s === "parcial" ? "Registrar llegada" : "Ver llegada"}</Link>}
               </div>
               <details style={{ marginTop: 6 }}>
-                <summary className="muted" style={{ cursor: "pointer" }}>{m.tipo === "compra" && (!m.gramos || !m.kilates) ? "Completar datos (gramos, kilataje)" : "Editar o quitar"}</summary>
-                {m.tipo === "compra" && (
+                <summary className="muted" style={{ cursor: "pointer" }}>{m.tipo === "compra" && provForm[0].vendeOro && !(m.renglones ?? []).length ? "Completar datos (gramos por kilataje) · corregir · quitar" : "Corregir o quitar"}</summary>
+                {m.tipo === "compra" && provForm[0].vendeOro && (
+                  <>
+                    <div className="muted" style={{ marginTop: 8 }}>Oro de la compra por kilataje:</div>
+                    <CompletarRenglones id={m.id} proveedorId={p.id} volver={volver} monto={Number(m.monto)}
+                      gramosPropuestos={(m.renglones ?? []).length ? null : m.gramos ?? gramosPropuestos} kilates={m.kilates ?? null} />
+                  </>
+                )}
+                {m.tipo === "compra" && !provForm[0].vendeOro && (
                   <form action={completarCompra} className="form-grid" style={{ marginTop: 8 }}>
                     <input type="hidden" name="id" value={m.id} /><input type="hidden" name="proveedor_id" value={p.id} /><input type="hidden" name="volver" value={volver} />
-                    <label>Gramos<input name="gramos" type="number" inputMode="decimal" step="0.01" min="0" defaultValue={m.gramos ?? gramosPropuestos ?? ""} /></label>
-                    <label>Kilataje<select name="kilates" defaultValue={m.kilates == null ? "" : ["10k", "14k"].includes(m.kilates) ? m.kilates : "otro"}>
-                      <option value="10k">10k</option><option value="14k">14k</option><option value="otro">Otro</option><option value="">No es oro</option>
-                    </select></label>
-                    <label>Si es otro<input name="kilates_otro" defaultValue={m.kilates && !["10k", "14k"].includes(m.kilates) ? m.kilates : ""} /></label>
+                    <input type="hidden" name="kilates" value="" />
                     <label>Vence<input type="date" name="vence" defaultValue={m.vence ?? ""} /></label>
                     <label className="wide">Concepto<input name="concepto" defaultValue={m.concepto ?? ""} /></label>
                     <label className="wide">Nota<input name="nota" defaultValue={m.nota ?? ""} /></label>
-                    {gramosPropuestos && <p className="muted" style={{ gridColumn: "1 / -1", margin: 0 }}>Propuesta: {num(gramosPropuestos)} g, tomado de lo que escribiste en el concepto. Revisa el kilataje y guarda si es correcto.</p>}
-                    <div style={{ gridColumn: "1 / -1" }}><button className="btn small" type="submit">Guardar datos</button></div>
+                    <div style={{ gridColumn: "1 / -1" }}><BotonEnviar className="btn small">Guardar datos</BotonEnviar></div>
                   </form>
                 )}
+                <form action={editarMovimiento} className="form-grid" style={{ marginTop: 8, borderTop: "1px dashed var(--line)", paddingTop: 8 }}>
+                  <input type="hidden" name="id" value={m.id} /><input type="hidden" name="proveedor_id" value={p.id} /><input type="hidden" name="volver" value={volver} />
+                  <label>Monto{m.usd ? ` (USD ${num(m.usd)} × ${m.tipo_cambio ?? "?"})` : ""}<input name="monto" inputMode="decimal" defaultValue={m.monto} required /></label>
+                  <label>Fecha<input type="date" name="fecha" defaultValue={m.fecha} max={hoy} /></label>
+                  {m.tipo === "pago"
+                    ? <label>Método<select name="metodo" defaultValue={m.metodo ?? "transferencia"}>{METODOS.map((x) => <option key={x} value={x}>{x}</option>)}</select></label>
+                    : <label>Vence<input type="date" name="vence" defaultValue={m.vence ?? ""} /></label>}
+                  <div style={{ gridColumn: "1 / -1" }}>
+                    <BotonEnviar className="btn small secondary" confirmar={`¿Corregir ${m.tipo === "compra" ? "esta compra" : "este pago"}?${m.tipo === "compra" && m.forma_pago === "contado" ? " Su pago de contado cambia con ella." : ""}`}>Guardar corrección</BotonEnviar>
+                    <span className="muted" style={{ marginLeft: 8 }}>{m.usd ? "Pon aquí lo que realmente cobró el banco en pesos." : m.tipo === "compra" && m.forma_pago === "contado" ? "Su pago de contado se corrige igual." : ""}</span>
+                  </div>
+                </form>
                 <form action={borrarMovimiento} style={{ marginTop: 8 }}>
                   <input type="hidden" name="id" value={m.id} /><input type="hidden" name="proveedor_id" value={p.id} />
-                  <Confirmar disabled={pzas > 0} title={pzas > 0 ? "Ya tiene piezas recibidas en bodega" : undefined} mensaje={`¿Quitar ${m.tipo === "compra" ? "esta compra" : "este pago"} de ${mxn(m.monto)} del ${fechaCorta(m.fecha)}?${m.tipo === "compra" && m.forma_pago === "contado" ? " También se quita su pago de contado." : ""}`}>Quitar este movimiento</Confirmar>
+                  <Confirmar disabled={pzas > 0} title={pzas > 0 ? "Ya tiene piezas recibidas en bodega" : undefined} mensaje={`¿Quitar ${m.tipo === "compra" ? "esta compra" : "este pago"} de ${mxn(m.monto)} del ${fechaCorta(m.fecha)}?${m.tipo === "compra" && movs.some((x) => x.compra_id === m.id) ? " También se quitan sus pagos ligados (contado o anticipo)." : ""}`}>Quitar este movimiento</Confirmar>
                   {pzas > 0 && <span className="muted" style={{ marginLeft: 8 }}>No se puede quitar: ya entraron {num(pzas)} piezas a bodega con esta compra.</span>}
-                  {m.tipo === "compra" && m.forma_pago === "contado" && <span className="muted" style={{ marginLeft: 8 }}>Al quitarla también se quita su pago de contado.</span>}
+                  {m.tipo === "compra" && movs.some((x) => x.compra_id === m.id) && <span className="muted" style={{ marginLeft: 8 }}>Al quitarla también se quitan sus pagos ligados.</span>}
+                  {m.tipo === "pago" && m.compra_id ? <span className="muted" style={{ marginLeft: 8 }}>Pago ligado a la compra #{m.compra_id}.</span> : null}
                 </form>
               </details>
             </div>
@@ -185,6 +227,7 @@ export default async function ProveedorPage({ params, searchParams }: { params: 
           <label>Contacto<input name="contacto" defaultValue={p.contacto ?? ""} /></label>
           <label>Teléfono<input name="telefono" defaultValue={p.telefono ?? ""} /></label>
           <label>Notas<input name="notas" defaultValue={p.notas ?? ""} /></label>
+          <label>Días de crédito<input name="plazo_dias" inputMode="numeric" defaultValue={p.plazo_dias ?? ""} placeholder="Ej. 60" /></label>
           <label style={{ flexDirection: "row", alignItems: "center", gap: 6 }}><input type="checkbox" name="activo" defaultChecked={p.activo} /> Activo</label>
           <div style={{ gridColumn: "1 / -1" }}><button className="btn" type="submit">Guardar</button></div>
         </form>

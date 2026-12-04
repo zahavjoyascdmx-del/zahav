@@ -54,8 +54,7 @@ export default async function ConfigPage({ searchParams }: { searchParams: Promi
           <div className="card">
             <h2>Gastos fijos del mes <span className="muted">· se restan de la utilidad neta en el reporte</span></h2>
             <div className="form-grid" style={{ gridTemplateColumns: "repeat(3, minmax(0,1fr))" }}>
-              <label>Contabilidad<input name="contabilidad" type="number" step="1" defaultValue={fijos.contabilidad ?? 3500} /></label>
-              <label>Intereses<input name="intereses" type="number" step="1" defaultValue={fijos.intereses ?? 4000} /></label>
+              <p className="muted wide" style={{ margin: 0 }}>Contabilidad e intereses ahora son gastos de cada mes: se cambian en <Link href="/gastos#recurrentes">Gastos → Lo que pago cada mes</Link> (así cambiarlos ya no modifica meses pasados).</p>
               <label>Publicidad (solo meses sin datos de Product Ads)<input name="publicidad" type="number" step="1" defaultValue={fijos.publicidad ?? 0} /></label>
             </div>
             <h2 style={{ marginTop: 18 }}>Pedido sugerido</h2>

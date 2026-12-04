@@ -21,6 +21,8 @@ export async function PendientesHoy() {
   // Gastos: en los primeros 5 días se revisa el mes anterior.
   const mesGastos = dia <= 5 ? mesAnterior(mesActual) : mesActual;
 
+  await supabase.rpc("generar_gastos_recurrentes", { p_mes: mesActual });
+  const { data: porConfirmar } = await supabase.from("gastos_mensuales").select("monto").eq("por_confirmar", true).lte("mes", mesActual);
   const [sinRecibir, movsRes, directasRes, ventasRes, margenesRes, oroRes, gastosRes] = await Promise.all([
     supabase.rpc("compras_sin_recibir", { p_dias: 2 }),
     supabase.from("proveedor_movimientos").select("*, proveedores(nombre)").order("fecha").order("id").limit(5000),
@@ -87,7 +89,13 @@ export async function PendientesHoy() {
   // 7) Gastos del mes en cero
   const totalGastos = ((gastosRes.data ?? []) as { monto: number }[]).reduce((a, g) => a + Number(g.monto), 0);
   if (totalGastos === 0 && (dia >= 10 || mesGastos !== mesActual)) {
-    items.push({ key: "gastos", urgente: false, texto: `No hay gastos de operación capturados en ${nombreMes(mesGastos).toLowerCase()}`, detalle: "sueldos, renta, envíos, cajas… sin ellos la utilidad final sale más alta de lo real", href: `/gastos?vista=gastos&mes=${mesGastos}`, accion: "Capturar gastos" });
+    items.push({ key: "gastos", urgente: false, texto: `No hay gastos de operación capturados en ${nombreMes(mesGastos).toLowerCase()}`, detalle: "sueldos, renta, envíos, comisiones… sin ellos la utilidad final sale más alta de lo real", href: `/gastos?mes=${mesGastos}#gastos`, accion: "Capturar gastos" });
+  }
+
+  // 8) Gastos de cada mes por confirmar
+  const pc = (porConfirmar ?? []) as { monto: number }[];
+  if (pc.length) {
+    items.push({ key: "confirmar", urgente: false, texto: `Confirmar ${pc.length} ${pc.length === 1 ? "gasto" : "gastos"} de cada mes (${mxn(pc.reduce((a, g) => a + Number(g.monto), 0))})`, detalle: "se crearon solos; revisa que el monto sea el de este mes", href: `/gastos?mes=${mesActual}#gastos`, accion: "Confirmar" });
   }
 
   if (!items.length) return null;

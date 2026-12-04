@@ -4,12 +4,13 @@ import { createClient } from "@/lib/supabase/server";
 import { fechaCorta, fechaHora, mxn, num } from "@/lib/format";
 import { estadoRecepcion, RECEPCION, type Movimiento } from "@/lib/gastos";
 import { ordenSeccion } from "@/lib/reporte";
-import { marcarRecepcion } from "../../actions";
+import { actualizarCostoProducto, marcarRecepcion } from "../../actions";
+import { BotonEnviar } from "@/components/BotonEnviar";
 import { LlegadaForm, type ProdLlegada } from "./LlegadaForm";
 
 export const dynamic = "force-dynamic";
 
-type Prod = { id: number; name: string; category: string | null; kilates: string | null; proveedor: string; sort_order: number };
+type Prod = { id: number; name: string; category: string | null; kilates: string | null; proveedor: string; sort_order: number; cost_fixed: number | null };
 type Var = { id: number; product_id: number; color: string; talla: string };
 type MovStock = { variant_id: number; product_id: number; qty: number; created_at: string; note: string | null; created_by: string | null };
 
@@ -25,8 +26,8 @@ export default async function CompraLlegadaPage({ params, searchParams }: { para
   const proveedor = c.proveedores?.nombre ?? "";
 
   const [prodsRes, recibidoRes] = await Promise.all([
-    todos ? supabase.from("products").select("id,name,category,kilates,proveedor,sort_order").eq("active", true)
-      : supabase.from("products").select("id,name,category,kilates,proveedor,sort_order").eq("active", true).eq("proveedor", proveedor),
+    todos ? supabase.from("products").select("id,name,category,kilates,proveedor,sort_order,cost_fixed").eq("active", true)
+      : supabase.from("products").select("id,name,category,kilates,proveedor,sort_order,cost_fixed").eq("active", true).eq("proveedor", proveedor),
     supabase.from("stock_movements").select("variant_id,product_id,qty,created_at,note,created_by").eq("ref", `compra:${c.id}`).order("created_at"),
   ]);
   const prods = ((prodsRes.data ?? []) as Prod[]).sort((a, b) =>
@@ -69,6 +70,7 @@ export default async function CompraLlegadaPage({ params, searchParams }: { para
       </div>
 
       {ok === "estado" && <p className="aviso-ok" style={{ marginBottom: 14 }}>Estado de la compra actualizado.</p>}
+      {ok === "costo" && <p className="aviso-ok" style={{ marginBottom: 14 }}>Costo del producto actualizado.</p>}
 
       <div className="card" style={{ marginBottom: 14 }}>
         <div className="kpi-row">
@@ -87,6 +89,25 @@ export default async function CompraLlegadaPage({ params, searchParams }: { para
         {prods.length === 0 && <p className="muted" style={{ padding: "0 16px 14px" }}>No hay productos activos de {proveedor} en el catálogo. <Link href={`/gastos/compra/${c.id}?todos=1`}>Ver todos</Link>.</p>}
         <LlegadaForm compraId={c.id} productos={productosForm} />
       </div>
+
+      {c.piezas && Number(c.piezas) > 0 && prods.some((p) => !p.kilates) && (() => {
+        const porPieza = Math.round((Number(c.monto) / Number(c.piezas)) * 100) / 100;
+        const candidatos = prods.filter((p) => !p.kilates && Math.abs(Number(p.cost_fixed ?? 0) - porPieza) > 0.005);
+        if (!candidatos.length) return null;
+        return (
+          <div className="card" style={{ marginBottom: 14 }}>
+            <h2>Costo por pieza de esta compra: {mxn(porPieza)} <span className="muted">· {mxn(c.monto)} ÷ {num(Number(c.piezas))} piezas</span></h2>
+            <p className="muted">¿Actualizar el costo del producto con el de esta compra? Así el reporte y los precios usan el costo nuevo.</p>
+            {candidatos.map((p) => (
+              <form key={p.id} action={actualizarCostoProducto} style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", padding: "6px 0", borderTop: "1px solid var(--line)" }}>
+                <input type="hidden" name="product_id" value={p.id} /><input type="hidden" name="compra_id" value={c.id} /><input type="hidden" name="costo" value={porPieza} />
+                <span style={{ flex: "1 1 200px" }}>{p.name} <span className="muted">· hoy {p.cost_fixed ? mxn(p.cost_fixed) : "sin costo"}</span></span>
+                <BotonEnviar className="btn small secondary" confirmar={`¿Cambiar el costo de ${p.name} a ${mxn(porPieza)} por pieza?`}>Usar {mxn(porPieza)}</BotonEnviar>
+              </form>
+            ))}
+          </div>
+        );
+      })()}
 
       {recibidos.length > 0 && (
         <div className="card tight" style={{ marginBottom: 14 }}>

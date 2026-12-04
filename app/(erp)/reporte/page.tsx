@@ -4,7 +4,9 @@ import { Confirmar } from "@/components/Confirmar";
 import { createClient } from "@/lib/supabase/server";
 import { dec1, mxn, num, pct, todayCdmx } from "@/lib/format";
 import { BISUTERIA, calcularFila, esBisuteria, listaMeses, mesAnterior, mesSiguiente, nombreMes, ordenSeccion, tituloSeccion, totales, type FilaCalculada, type FilaReporte } from "@/lib/reporte";
-import { agregarGasto, borrarGasto, guardarOro } from "./actions";
+import { borrarGasto, guardarOro } from "./actions";
+import { FormGasto } from "@/components/FormGasto";
+import { datosFormGasto } from "@/lib/gastos-datos";
 import { precioOroSugerido, type Movimiento } from "@/lib/gastos";
 import { ComoSaleUtilidad, type Utilidad } from "@/components/ComoSaleUtilidad";
 
@@ -14,7 +16,7 @@ type Oro = { mes: string; proveedor: string; kilates: string; precio: number };
 type MesResumen = { mes: string; ordenes: number; piezas: number; venta: number; neto_recibido: number; canceladas: number };
 type Pub = { product_id: number | null; cost: number; clicks: number; prints: number; units: number; total_amount: number; dias: number };
 type CargoML = { detail_sub_type: string | null; concepto: string | null; amount: number; n: number };
-type Gasto = { id: number; mes: string; concepto: string; monto: number; nota: string | null };
+type Gasto = { id: number; mes: string; concepto: string; monto: number; nota: string | null; por_confirmar?: boolean };
 type Directa = { id: number; fecha: string; canal: string; cliente: string; precio_total: number; pagado: number; costo: number | null; estado: string; product_id: number | null; descripcion: string | null; products: { name: string } | null };
 
 export default async function ReportePage({ searchParams }: { searchParams: Promise<{ mes?: string; ok?: string }> }) {
@@ -102,6 +104,7 @@ export default async function ReportePage({ searchParams }: { searchParams: Prom
   const listaSecciones = [...secciones.entries()].sort((a, b) => ordenSeccion(a[1][0].proveedor, a[1][0].kilates, a[1][0].categoria) - ordenSeccion(b[1][0].proveedor, b[1][0].kilates, b[1][0].categoria));
   const sinCosto = filas.filter((f) => f.sin_costo && f.piezas > 0);
   const esMesActual = mes === meses[0].mes;
+  const formGasto = await datosFormGasto(supabase, hoy);
 
   return (
     <>
@@ -312,7 +315,7 @@ export default async function ReportePage({ searchParams }: { searchParams: Prom
       )}
 
       <div id="gastos" className="card" style={{ marginBottom: 14 }}>
-        <h2>Otros gastos de {nombreMes(mes)} <span className="muted">· lo que no viene de Mercado Libre: cajas, sueldos, envíos, comisiones bancarias… Se restan en la utilidad final. Captura detallada por categoría en <Link href={`/gastos?vista=gastos&mes=${mes}`} style={{ textDecoration: "underline" }}>Gastos y proveedores</Link>.</span></h2>
+        <h2>Otros gastos de {nombreMes(mes)} <span className="muted">· lo que no viene de Mercado Libre: sueldos, renta, envíos, comisiones bancarias… Se restan en la utilidad final. Para corregir o confirmar gastos ve a <Link href={`/gastos?mes=${mes}#gastos`} style={{ textDecoration: "underline" }}>Gastos y proveedores</Link>.</span></h2>
         {gastos.length > 0 && (
           <div className="tbl-wrap" style={{ marginBottom: 10 }}>
             <table className="compact">
@@ -320,7 +323,7 @@ export default async function ReportePage({ searchParams }: { searchParams: Prom
               <tbody>
                 {gastos.map((g) => (
                   <tr key={g.id}>
-                    <td>{g.concepto}</td><td className="muted">{g.nota ?? ""}</td><td className="num">{mxn(g.monto)}</td>
+                    <td>{g.concepto}{g.por_confirmar ? <span className="tag warn" style={{ marginLeft: 6 }}>por confirmar</span> : null}</td><td className="muted">{g.nota ?? ""}</td><td className="num">{mxn(g.monto)}</td>
                     <td><form action={borrarGasto}><input type="hidden" name="id" value={g.id} /><input type="hidden" name="mes" value={mes} /><Confirmar mensaje={`¿Quitar el gasto "${g.concepto}" de ${mxn(g.monto)}?`}>Quitar</Confirmar></form></td>
                   </tr>
                 ))}
@@ -329,13 +332,12 @@ export default async function ReportePage({ searchParams }: { searchParams: Prom
             </table>
           </div>
         )}
-        <form action={agregarGasto} className="inline" style={{ flexWrap: "wrap" }}>
-          <input type="hidden" name="mes" value={mes} />
-          <input name="concepto" placeholder="Concepto (p. ej. cajas, sueldo, envío)" required style={{ width: 240 }} />
-          <input name="monto" type="number" step="1" min="1" placeholder="Monto" required style={{ width: 110 }} />
-          <input name="nota" placeholder="Nota (opcional)" style={{ width: 200 }} />
-          <button className="btn small" type="submit">Agregar gasto</button>
-        </form>
+        <details className="acc">
+          <summary><span className="acc-title"><b>+ Gasto</b><span className="muted">se guarda en {nombreMes(mes).toLowerCase()} si eliges una fecha de ese mes</span></span></summary>
+          <div style={{ padding: "0 4px 12px" }}>
+            <FormGasto hoy={esMesActual ? hoy : mes} volver={`/reporte?mes=${mes}#gastos`} atajos={formGasto.atajos} ultimaCategoria={formGasto.ultimaCategoria} ultimoMetodo={formGasto.ultimoMetodo} />
+          </div>
+        </details>
       </div>
 
       <p className="muted">
