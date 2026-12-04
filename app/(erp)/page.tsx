@@ -1,10 +1,7 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
-import { AlertasFull } from "@/components/AlertasFull";
-import { PendientesHoy } from "@/components/PendientesHoy";
-import { AlertaLiquidacion } from "@/components/AlertaLiquidacion";
-import { AlertaPublicidad } from "@/components/AlertaPublicidad";
-import { AlertaTallasPublicidad } from "@/components/AlertaTallasPublicidad";
+import { Suspense } from "react";
+import { PendientesCargando, PendientesHoy } from "@/components/PendientesHoy";
 import { Kpi } from "@/components/Kpi";
 import { Deudas, type DeudaDetalle } from "@/components/Deudas";
 import { addDays, fechaCorta, fechaHora, mxn, num, todayCdmx } from "@/lib/format";
@@ -22,14 +19,17 @@ export default async function Home() {
     { label: "Últimos 30 días", desde: addDays(hoy, -29), hasta: hoy },
     { label: "Mes actual", desde: hoy.slice(0, 8) + "01", hasta: hoy },
   ];
-  const [res, dias, prods, sync, stock, deudaRes] = await Promise.all([
+  const [res, dias, prods, sync, stock, deudaRes, liberarRes] = await Promise.all([
     Promise.all(rangos.map((r) => supabase.rpc("ventas_resumen", { p_desde: r.desde, p_hasta: r.hasta }))),
     supabase.rpc("ventas_por_dia", { p_desde: addDays(hoy, -13), p_hasta: hoy }),
     supabase.rpc("ventas_por_producto", { p_desde: addDays(hoy, -29), p_hasta: hoy }),
     supabase.from("sync_runs").select("*").order("id", { ascending: false }).limit(1).maybeSingle(),
     supabase.rpc("stock_full_actual"),
     supabase.rpc("deuda_al", { p_fecha: hoy }),
+    // Lo que Mercado Pago todavía no libera (ventas cobradas que aún no llegan a tu cuenta)
+    supabase.from("meli_payments").select("net_received_amount").eq("status", "approved").eq("raw->>money_release_status", "pending").range(0, 4999),
   ]);
+  const porLiberar = ((liberarRes.data ?? []) as { net_received_amount: number | null }[]).reduce((a, p) => a + Number(p.net_received_amount ?? 0), 0);
 
   const resumenes = res.map((r) => (r.data?.[0] ?? { ordenes: 0, piezas: 0, venta: 0, comision: 0, envio: 0, canceladas: 0, ret_iva: 0, ret_isr: 0, cupon: 0, neto_recibido: 0, con_pago: 0 }) as Resumen);
   const stockRows = (stock.data ?? []) as { available: number; item_status: string; producto: string | null }[];
@@ -38,10 +38,7 @@ export default async function Home() {
 
   return (
     <>
-      <AlertasFull />
-      <AlertaLiquidacion />
-      <AlertaPublicidad />
-      <AlertaTallasPublicidad />
+      <Suspense fallback={<PendientesCargando />}><PendientesHoy /></Suspense>
       <div className="page-head">
         <div>
           <h1>Resumen</h1>
@@ -51,7 +48,6 @@ export default async function Home() {
         </div>
       </div>
 
-      <PendientesHoy />
 
       <div className="grid grid-4">
         {rangos.map((r, i) => {
@@ -61,7 +57,7 @@ export default async function Home() {
               key={r.label}
               label={r.label}
               value={mxn(s.venta)}
-              sub={`${num(s.piezas)} piezas · ${num(s.ordenes)} órdenes · te depositaron ${mxn(s.neto_recibido)}`}
+              sub={`vendido · ${num(s.piezas)} piezas · ${num(s.ordenes)} órdenes · neto ${mxn(s.neto_recibido)}`}
             />
           );
         })}
@@ -117,7 +113,8 @@ export default async function Home() {
           <div className="kpi"><div className="label">Retención IVA</div><div className="value">{mxn(resumenes[2].ret_iva)}</div></div>
           <div className="kpi"><div className="label">Retención ISR</div><div className="value">{mxn(resumenes[2].ret_isr)}</div></div>
           <div className="kpi"><div className="label">Cupones a tu cargo</div><div className="value">{mxn(resumenes[2].cupon)}</div></div>
-          <div className="kpi"><div className="label">Te depositaron</div><div className="value">{mxn(resumenes[2].neto_recibido)}</div></div>
+          <div className="kpi"><div className="label">Neto después de cargos</div><div className="value">{mxn(resumenes[2].neto_recibido)}</div><div className="sub">no todo ha llegado a tu cuenta</div></div>
+          <div className="kpi"><div className="label">Por liberar</div><div className="value">{mxn(porLiberar)}</div><div className="sub">Mercado Pago aún no lo deposita</div></div>
         </div>
       </div>
       <div className="grid grid-2" style={{ marginTop: 14 }}>

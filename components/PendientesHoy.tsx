@@ -23,14 +23,19 @@ export async function PendientesHoy() {
 
   await supabase.rpc("generar_gastos_recurrentes", { p_mes: mesActual });
   const { data: porConfirmar } = await supabase.from("gastos_mensuales").select("monto").eq("por_confirmar", true).lte("mes", mesActual);
-  const [sinRecibir, movsRes, directasRes, ventasRes, margenesRes, oroRes, gastosRes] = await Promise.all([
+  const [sinRecibir, movsRes, directasRes, disputasRes, margenesRes, oroRes, gastosRes, fullRes, pubRes, tallasRes, liqRes] = await Promise.all([
     supabase.rpc("compras_sin_recibir", { p_dias: 2 }),
     supabase.from("proveedor_movimientos").select("*, proveedores(nombre)").order("fecha").order("id").limit(5000),
     supabase.from("direct_sales").select("id,cliente,precio_total,pagado,estado,entrega_estimada").not("estado", "in", "(cancelada,cotizacion)"),
-    supabase.rpc("ventas_resumen", { p_desde: addDays(hoy, -90), p_hasta: hoy }),
+    // Disputas ABIERTAS (en mediación); los contracargos ya resueltos no cuentan.
+    supabase.from("v_pagos").select("order_id,neto_efectivo").eq("en_disputa", true).eq("status", "in_mediation"),
     supabase.rpc("margenes_productos", { p_dias: 60 }),
     mesOro ? supabase.rpc("cierre_utilidad", { p_mes: mesOro }) : Promise.resolve({ data: null }),
     supabase.from("gastos_mensuales").select("monto").eq("mes", mesGastos),
+    supabase.rpc("full_alertas", { p_desde: addDays(hoy, -60), p_hasta: hoy }),
+    supabase.rpc("publicidad_sin_stock"),
+    supabase.rpc("publicidad_tallas_agotadas"),
+    supabase.rpc("liquidacion_sugerida"),
   ]);
 
   const items: Item[] = [];
@@ -65,14 +70,17 @@ export async function PendientesHoy() {
     }
   }
 
-  // 4) Disputas abiertas (últimos 90 días)
-  const vr = (ventasRes.data?.[0] ?? null) as { en_disputa: number; disputa_monto: number } | null;
-  if (vr && Number(vr.en_disputa) > 0) {
-    items.push({ key: "disp", urgente: true, texto: `${num(vr.en_disputa)} ${Number(vr.en_disputa) === 1 ? "venta" : "ventas"} en disputa por ${mxn(vr.disputa_monto)}`, detalle: "Mercado Pago retiene el dinero hasta que se resuelva", href: "/ventas?dias=90", accion: "Ver ventas" });
+  // 4) Disputas abiertas (en mediación)
+  const disp = (disputasRes.data ?? []) as { order_id: number; neto_efectivo: number }[];
+  const nDisp = new Set(disp.map((d) => d.order_id)).size;
+  if (nDisp > 0) {
+    items.push({ key: "disp", urgente: true, texto: `${num(nDisp)} ${nDisp === 1 ? "venta" : "ventas"} en disputa abierta por ${mxn(disp.reduce((a, d) => a + Number(d.neto_efectivo), 0))}`, detalle: "Mercado Pago retiene el dinero hasta que se resuelva; responde a tiempo", href: "/ventas?dias=90", accion: "Ver ventas" });
   }
 
   // 5) Productos que no llegan al margen objetivo (1.8× o el que esté en Configuración)
-  const bajos = ((margenesRes.data ?? []) as { producto: string; cumple: boolean | null; margen_rev: number | null }[]).filter((f) => f.margen_rev != null && f.cumple === false);
+  // Un renglón por producto (la consulta separa liquidación y precio normal). Sin ventas en reventa se usa el margen de venta directa.
+  const filasMargen = (margenesRes.data ?? []) as { producto: string; cumple: boolean | null; margen_rev: number | null; margen_dir: number | null; objetivo: number }[];
+  const bajos = [...new Set(filasMargen.filter((f) => f.cumple === false || (f.margen_rev == null && f.margen_dir != null && Number(f.margen_dir) < Number(f.objetivo))).map((f) => f.producto))].map((producto) => ({ producto }));
   if (bajos.length) {
     items.push({ key: "margen", urgente: false, texto: `${num(bajos.length)} ${bajos.length === 1 ? "producto vende" : "productos venden"} debajo del margen objetivo`, detalle: bajos.slice(0, 4).map((b) => b.producto).join(", ") + (bajos.length > 4 ? "…" : ""), href: "/precios", accion: "Revisar precios" });
   }
@@ -92,6 +100,19 @@ export async function PendientesHoy() {
     items.push({ key: "gastos", urgente: false, texto: `No hay gastos de operación capturados en ${nombreMes(mesGastos).toLowerCase()}`, detalle: "sueldos, renta, envíos, comisiones… sin ellos la utilidad final sale más alta de lo real", href: `/gastos?mes=${mesGastos}#gastos`, accion: "Capturar gastos" });
   }
 
+  // 9) Avisos que antes salían sueltos arriba del Resumen
+  const full = ((fullRes.data ?? []) as { revisada: boolean; producto: string }[]).filter((a) => !a.revisada);
+  if (full.length) items.push({ key: "full", urgente: true, texto: `Llegaron a Full piezas que no cuadran con bodega en ${num(full.length)} ${full.length === 1 ? "talla" : "tallas"}`, detalle: [...new Set(full.map((a) => a.producto))].slice(0, 3).join(", ") + " · puede ser una etiqueta equivocada", href: "/ingresos-full#alertas", accion: "Revisar" });
+  const pub = (pubRes.data ?? []) as { ad_status: string; title: string; gasto_7d: number }[];
+  if (pub.length) {
+    const activos = pub.filter((f) => f.ad_status === "active").length;
+    items.push({ key: "pub", urgente: activos > 0, texto: `${num(pub.length)} ${pub.length === 1 ? "anuncio" : "anuncios"} de publicidad sin stock en Full${activos ? ` (${activos} siguen activos)` : ""}`, detalle: `gastaron ${mxn(pub.reduce((a, f) => a + Number(f.gasto_7d ?? 0), 0))} en 7 días`, href: "/stock#publicidad", accion: "Revisar" });
+  }
+  const tallas = (tallasRes.data ?? []) as { title: string; gasto_7d: number }[];
+  if (tallas.length) items.push({ key: "tallas", urgente: false, texto: `${num(tallas.length)} ${tallas.length === 1 ? "publicación con publicidad tiene" : "publicaciones con publicidad tienen"} agotadas las tallas que más venden`, detalle: tallas.slice(0, 2).map((t) => t.title).join(", "), href: "/stock#tallas-publicidad", accion: "Revisar" });
+  const liq = ((liqRes.data ?? []) as { alerta: boolean; producto: string; color: string; valor_costo: number; dias: number }[]).filter((f) => f.alerta);
+  if (liq.length) items.push({ key: "liq", urgente: false, texto: `${num(liq.length)} ${liq.length === 1 ? "producto se vende" : "productos se venden"} muy lento (${mxn(liq.reduce((a, f) => a + Number(f.valor_costo ?? 0), 0))} a costo detenidos)`, detalle: `en ${liq[0].dias} días · considera liquidación: ${liq.slice(0, 3).map((f) => f.producto + (f.color ? ` ${f.color}` : "")).join(", ")}`, href: "/precios#liquidacion-sugerida", accion: "Revisar" });
+
   // 8) Gastos de cada mes por confirmar
   const pc = (porConfirmar ?? []) as { monto: number }[];
   if (pc.length) {
@@ -100,19 +121,31 @@ export async function PendientesHoy() {
 
   if (!items.length) return null;
   items.sort((a, b) => Number(b.urgente) - Number(a.urgente));
+  const renglon = (it: Item) => (
+    <div key={it.key} style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", padding: "8px 0", borderTop: "1px solid var(--line)" }}>
+      <span style={{ flex: "1 1 220px" }}>
+        {it.urgente ? <span className="tag bad" style={{ marginRight: 6 }}>Urgente</span> : null}
+        <b>{it.texto}</b>
+        {it.detalle && <div className="muted">{it.detalle}</div>}
+      </span>
+      <Link className="btn small" href={it.href} prefetch={false}>{it.accion}</Link>
+    </div>
+  );
   return (
     <div className="card" style={{ marginBottom: 14, borderLeft: "4px solid var(--alarm)" }}>
       <h2>Pendientes de hoy <span className="muted">· {num(items.length)} {items.length === 1 ? "cosa" : "cosas"} por resolver</span></h2>
-      {items.map((it) => (
-        <div key={it.key} style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", padding: "8px 0", borderTop: "1px solid var(--line)" }}>
-          <span style={{ flex: "1 1 240px" }}>
-            {it.urgente ? <span className="tag bad" style={{ marginRight: 6 }}>Urgente</span> : null}
-            <b>{it.texto}</b>
-            {it.detalle && <div className="muted">{it.detalle}</div>}
-          </span>
-          <Link className="btn small" href={it.href}>{it.accion}</Link>
-        </div>
-      ))}
+      {items.slice(0, 3).map(renglon)}
+      {items.length > 3 && (
+        <details>
+          <summary className="muted" style={{ cursor: "pointer", padding: "8px 0", borderTop: "1px solid var(--line)" }}>Ver {items.length - 3} más</summary>
+          {items.slice(3).map(renglon)}
+        </details>
+      )}
     </div>
   );
+}
+
+/** Lo que se ve mientras se revisan los pendientes (para que el resto del Resumen salga de inmediato). */
+export function PendientesCargando() {
+  return <div className="card" style={{ marginBottom: 14 }}><h2>Pendientes de hoy</h2><div className="skeleton" style={{ height: 60 }} /></div>;
 }

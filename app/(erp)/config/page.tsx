@@ -22,7 +22,7 @@ export default async function ConfigPage({ searchParams }: { searchParams: Promi
   const prestamos = (prestRes.data ?? []) as Prestamo[];
   const movsPrest = (movPrestRes.data ?? []) as MovPrestamo[];
   const saldoPrest = (id: number) => movsPrest.filter((m) => m.prestamo_id === id).reduce((a, m) => a + (m.tipo === "prestamo" ? 1 : -1) * Number(m.monto), 0);
-  const { data } = await supabase.from("settings").select("key,value").in("key", ["negocio", "gastos_fijos", "presupuesto", "lead_time_days", "buffer_days", "margen_objetivo", "margen_liquidacion", "utilidad_minima_pz", "margen_reducido", "liquidacion_dias", "liquidacion_pct"]);
+  const { data } = await supabase.from("settings").select("key,value").in("key", ["negocio", "gastos_fijos", "presupuesto", "lead_time_days", "buffer_days", "margen_objetivo", "margen_liquidacion", "utilidad_minima_pz", "margen_reducido", "liquidacion_dias", "liquidacion_pct", "publicidad_iva"]);
   const get = (k: string) => (data ?? []).find((r) => r.key === k)?.value;
   const negocio = (get("negocio") ?? {}) as Partial<Negocio>;
   const fijos = (get("gastos_fijos") ?? {}) as Record<string, number>;
@@ -56,6 +56,10 @@ export default async function ConfigPage({ searchParams }: { searchParams: Promi
             <div className="form-grid" style={{ gridTemplateColumns: "repeat(3, minmax(0,1fr))" }}>
               <p className="muted wide" style={{ margin: 0 }}>Contabilidad e intereses ahora son gastos de cada mes: se cambian en <Link href="/gastos#recurrentes">Gastos → Lo que pago cada mes</Link> (así cambiarlos ya no modifica meses pasados).</p>
               <label>Publicidad (solo meses sin datos de Product Ads)<input name="publicidad" type="number" step="1" defaultValue={fijos.publicidad ?? 0} /></label>
+              <label className="wide">Publicidad en la utilidad<select name="publicidad_iva" defaultValue={((get("publicidad_iva") as { valor?: string } | undefined)?.valor) ?? "con"}>
+                <option value="con">Con IVA: lo que cobra Mercado Libre (recomendado)</option>
+                <option value="sin">Sin IVA (si tu contador acredita el IVA)</option>
+              </select></label>
             </div>
             <h2 style={{ marginTop: 18 }}>Pedido sugerido</h2>
             <div className="form-grid" style={{ gridTemplateColumns: "repeat(2, minmax(0,1fr))" }}>

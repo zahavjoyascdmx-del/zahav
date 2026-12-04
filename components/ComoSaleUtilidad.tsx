@@ -8,7 +8,7 @@ export type Utilidad = {
   gastos_fijos: Record<string, number>; gastos_fijos_total: number; gastos_mes: number;
   directas: { n: number; con_costo: number; sin_costo: number; utilidad: number; venta: number };
   utilidad_bruta?: number; utilidad_neta: number; utilidad_final: number;
-  gastos_por_confirmar?: number; retiros?: number; queda_en_negocio?: number;
+  gastos_por_confirmar?: number; retiros?: number; queda_en_negocio?: number; publicidad_iva?: string; cargos_canceladas?: number;
 };
 
 /** Desglose de la utilidad, renglón por renglón, con lo que incluye cada uno. */
@@ -24,11 +24,10 @@ export function ComoSaleUtilidad({ u, anterior }: { u: Utilidad; anterior?: numb
           {fila(`Te depositó Mercado Pago (${num(u.piezas)} piezas con producto)`, "Venta menos comisión, envío a tu cargo, retenciones de IVA/ISR y cupones, de las órdenes pagadas del mes.", mxn(u.recibido))}
           {fila("Material", "Gramaje × precio del oro del mes de cada proveedor y kilataje, más piedra o costo de la pieza.", `−${mxn(u.material)}`)}
           {fila("Insumos", "Caja y empaque por pieza vendida.", `−${mxn(u.insumos)}`)}
-          {fila("Publicidad", bon > 0
-            ? `Product Ads sin IVA ${mxn(u.publicidad_bruta ?? u.publicidad + bon)} menos ${mxn(bon)} que Mercado Libre bonificó (anulación de cargos de publicidad).`
-            : "Product Ads del mes, sin IVA.", `−${mxn(u.publicidad)}`)}
+          {fila("Publicidad", `Product Ads ${u.publicidad_iva === "sin" ? "sin IVA" : "con IVA (lo que cobra Mercado Libre)"} ${mxn(u.publicidad_bruta ?? u.publicidad + bon)}${bon > 0 ? ` menos ${mxn(bon)} que Mercado Libre bonificó` : ""}. La regla de IVA se cambia en Configuración.`, `−${mxn(u.publicidad)}`)}
           {fila("Utilidad neta", "Lo que dejan las ventas de Mercado Libre después de producto, insumos y publicidad.", mxn(u.utilidad_neta), "total")}
           {fila("Otros cargos de Mercado Libre", "Facturación de ML fuera de cada venta: almacenamiento y colecta de Full, stock antiguo, espacio extra, cargos por venta o devolución facturados aparte, Mi página. Ya descuenta las anulaciones de esos cargos.", `−${mxn(u.otros_cargos)}`)}
+          {Number(u.cargos_canceladas) !== 0 && fila("Cargos en órdenes canceladas", "Lo que Mercado Libre descontó de ventas que al final se cancelaron o devolvieron (cargo por devolución, envío).", `−${mxn(u.cargos_canceladas ?? 0)}`)}
           {Number(u.gastos_fijos_total) > 0 && fila("Gastos fijos (Configuración)", Object.entries(u.gastos_fijos ?? {}).filter(([, x]) => Number(x) > 0).map(([k, x]) => `${k} ${mxn(x)}`).join(", "), `−${mxn(u.gastos_fijos_total)}`)}
           {fila("Gastos del mes", `Lo capturado en Gastos y proveedores (sueldos, renta, envíos, intereses, contabilidad…). Las compras a proveedor no entran aquí: ya están en Material.${Number(u.gastos_por_confirmar) > 0 ? ` Incluye ${mxn(u.gastos_por_confirmar ?? 0)} por confirmar.` : ""}`, `−${mxn(u.gastos_mes)}`)}
           {fila(`Ventas directas (${num(u.directas.con_costo)} de ${num(u.directas.n)} con costo)`, u.directas.sin_costo ? `${num(u.directas.sin_costo)} sin costo capturado no suman hasta que les pongas costo.` : "Precio menos costo de los pedidos fuera de Mercado Libre.", `+${mxn(u.directas.utilidad)}`)}

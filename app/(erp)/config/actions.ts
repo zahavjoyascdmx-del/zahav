@@ -26,10 +26,12 @@ export async function guardarNegocio(fd: FormData) {
     { key: "margen_reducido", value: { valor: Number(v("margen_reducido").replace(",", ".")) || 1.4 }, updated_at: now },
     { key: "liquidacion_dias", value: { valor: n("liquidacion_dias") || 60 }, updated_at: now },
     { key: "liquidacion_pct", value: { valor: n("liquidacion_pct") || 10 }, updated_at: now },
+    { key: "publicidad_iva", value: { valor: v("publicidad_iva") === "sin" ? "sin" : "con" }, updated_at: now },
   ]);
   if (error) volverConError("/config", error);
   revalidatePath("/config");
-  revalidatePath("/reporte");
+  revalidatePath("/reporte", "layout");
+  revalidatePath("/");
   revalidatePath("/pedido");
   revalidatePath("/precios");
   redirect("/config?ok=1");
