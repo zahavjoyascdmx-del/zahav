@@ -2,15 +2,12 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { mxn, num, todayCdmx } from "@/lib/format";
 import { Deudas, type DeudaDetalle } from "@/components/Deudas";
+import { ComoSaleUtilidad, type Utilidad as UtilidadBase } from "@/components/ComoSaleUtilidad";
 import { listaMeses, mesAnterior, mesSiguiente, nombreMes } from "@/lib/reporte";
 
 export const dynamic = "force-dynamic";
 
-type Utilidad = {
-  mes: string; recibido: number; piezas: number; material: number; insumos: number; publicidad: number; publicidad_sin_producto: number; otros_cargos: number;
-  gastos_fijos: Record<string, number>; gastos_fijos_total: number; gastos_mes: number;
-  directas: { n: number; con_costo: number; sin_costo: number; utilidad: number; venta: number };
-  utilidad_neta: number; utilidad_final: number;
+type Utilidad = UtilidadBase & {
   productos_sin_costo: { producto: string; piezas: number; recibido: number }[];
   precios_oro: { proveedor: string; kilates: string; precio: number; mes_precio: string; capturado_este_mes: boolean }[];
 };
@@ -89,23 +86,7 @@ export default async function CierreMesPage({ searchParams }: { searchParams: Pr
       <div className="grid grid-2" style={{ marginTop: 14 }}>
         <div className="card tight">
           <h2>Cómo sale la utilidad</h2>
-          <div className="tbl-wrap">
-            <table className="compact">
-              <tbody>
-                <tr><td>Te depositó Mercado Pago ({num(u.piezas)} piezas con producto)</td><td className="num">{mxn(u.recibido)}</td></tr>
-                <tr><td>Material (gramaje × oro del mes + piedra o pieza)</td><td className="num">−{mxn(u.material)}</td></tr>
-                <tr><td>Insumos</td><td className="num">−{mxn(u.insumos)}</td></tr>
-                <tr><td>Publicidad Product Ads (sin IVA)</td><td className="num">−{mxn(u.publicidad)}</td></tr>
-                <tr className="total"><td>Utilidad neta por producto</td><td className="num">{mxn(u.utilidad_neta)}</td></tr>
-                <tr><td>Otros cargos de Mercado Libre</td><td className="num">−{mxn(u.otros_cargos)}</td></tr>
-                <tr><td>Gastos fijos ({Object.entries(u.gastos_fijos).filter(([, x]) => Number(x) > 0).map(([k, x]) => `${k} ${mxn(x)}`).join(", ") || "ninguno"})</td><td className="num">−{mxn(u.gastos_fijos_total)}</td></tr>
-                <tr><td>Gastos del mes capturados</td><td className="num">−{mxn(u.gastos_mes)}</td></tr>
-                <tr><td>Ventas directas con costo ({num(u.directas.con_costo)} de {num(u.directas.n)})</td><td className="num">+{mxn(u.directas.utilidad)}</td></tr>
-                <tr className="total"><td>Utilidad final</td><td className="num">{mxn(u.utilidad_final)}</td></tr>
-                <tr className="dim"><td>Mes anterior</td><td className="num">{mxn(ua.utilidad_final)}</td></tr>
-              </tbody>
-            </table>
-          </div>
+          <ComoSaleUtilidad u={u} anterior={ua.utilidad_final} />
           <p className="muted">Precio del oro usado: {u.precios_oro.map((p) => `${p.proveedor} ${p.kilates} ${num(p.precio)}${p.capturado_este_mes ? "" : " (mes anterior)"}`).join(" · ") || "sin ventas de oro"}.</p>
         </div>
 

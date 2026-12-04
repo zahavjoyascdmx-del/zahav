@@ -4,6 +4,7 @@ import { dec1, mxn, num, pct, todayCdmx } from "@/lib/format";
 import { BISUTERIA, calcularFila, esBisuteria, listaMeses, mesAnterior, mesSiguiente, nombreMes, ordenSeccion, tituloSeccion, totales, type FilaCalculada, type FilaReporte } from "@/lib/reporte";
 import { agregarGasto, borrarGasto, guardarOro } from "./actions";
 import { precioOroSugerido, type Movimiento } from "@/lib/gastos";
+import { ComoSaleUtilidad, type Utilidad } from "@/components/ComoSaleUtilidad";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +22,7 @@ export default async function ReportePage({ searchParams }: { searchParams: Prom
   const mes = meses.some((m) => m.mes === mesParam) ? (mesParam as string) : meses[0].mes;
   const anterior = mesAnterior(mes);
   const supabase = await createClient();
-  const [rep, oro, cfg, porMes, pub, cargos, gastosRes, directasRes, comprasRes] = await Promise.all([
+  const [rep, oro, cfg, porMes, pub, cargos, gastosRes, directasRes, comprasRes, utilRes] = await Promise.all([
     supabase.rpc("reporte_mensual", { p_mes: mes }),
     supabase.from("gold_prices").select("mes,proveedor,kilates,precio").in("mes", [mes, anterior]),
     supabase.from("settings").select("key,value").in("key", ["gastos_fijos"]),
@@ -31,6 +32,7 @@ export default async function ReportePage({ searchParams }: { searchParams: Prom
     supabase.from("gastos_mensuales").select("*").eq("mes", mes).order("id"),
     supabase.from("direct_sales").select("id,fecha,canal,cliente,precio_total,pagado,costo,estado,product_id,descripcion,products(name)").neq("estado", "cancelada").gte("fecha", mes).lt("fecha", mesSiguiente(mes)).order("fecha"),
     supabase.from("proveedor_movimientos").select("*, proveedores(nombre)").eq("tipo", "compra").gte("fecha", mes).lt("fecha", mesSiguiente(mes)).order("fecha"),
+    supabase.rpc("cierre_utilidad", { p_mes: mes }),
   ]);
   if (rep.error) throw new Error(rep.error.message);
 
@@ -70,7 +72,11 @@ export default async function ReportePage({ searchParams }: { searchParams: Prom
   const publicidadManual = hayPublicidad ? 0 : Number(fijosCfg.publicidad) || 0;
   const fijos: Record<string, number> = { contabilidad: Number(fijosCfg.contabilidad) || 0, intereses: Number(fijosCfg.intereses) || 0, ...(publicidadManual ? { publicidad: publicidadManual } : {}) };
   const totalFijos = Object.values(fijos).reduce((a, v) => a + v, 0);
-  const utilidadFinal = t.utilidad_neta + dirUtilidad - pubSinProducto - otrosCargos - totalFijos - totalGastosManuales;
+  // LA utilidad del mes sale de cierre_utilidad (la misma función que usan Cierre y Resumen anual).
+  const u = (utilRes.data ?? null) as Utilidad | null;
+  const utilidadFinal = u ? Number(u.utilidad_final) : t.utilidad_neta + dirUtilidad - pubSinProducto - otrosCargos - totalFijos - totalGastosManuales;
+  const utilidadNeta = u ? Number(u.utilidad_neta) : t.utilidad_neta;
+  const bonPub = Number(u?.publicidad_bonificacion ?? 0);
   const resumenMes = ((porMes.data ?? []) as MesResumen[]).find((m) => m.mes === mes);
   const ventaSinProducto = resumenMes ? Number(resumenMes.venta) - t.venta : 0;
 
@@ -177,17 +183,24 @@ export default async function ReportePage({ searchParams }: { searchParams: Prom
             <div className="kpi"><div className="label">Te depositaron</div><div className="value">{mxn(t.recibido)}</div><div className="sub">tras comisión, envíos, IVA/ISR y cupones{t.piezas_reventa > 0 ? ` · incluye ${num(t.piezas_reventa)} pzas en reventa (${mxn(t.venta_reventa)}) sin comisión ni retención` : ""}</div></div>
             <div className="kpi"><div className="label">Gasto en producto</div><div className="value">{mxn(t.gastos)}</div><div className="sub">oro × gramaje + piedra/pieza</div></div>
             <div className="kpi"><div className="label">Insumos</div><div className="value">{mxn(t.insumos)}</div><div className="sub">cajas y empaque</div></div>
-            <div className="kpi"><div className="label">Publicidad</div><div className="value">{mxn(hayPublicidad ? pubTotal : publicidadManual)}</div><div className="sub">{hayPublicidad ? `Product Ads real, ${num(pubDias)} días · sin IVA · generó ${mxn(pubVentas)} en ventas` : "monto manual de Configuración (sin datos de Product Ads para este mes)"}</div></div>
-            <div className="kpi"><div className="label">Utilidad neta</div><div className="value">{mxn(t.utilidad_neta)}</div><div className="sub">tras insumos y publicidad por producto{t.venta > 0 ? ` · ${pct(t.utilidad_neta / t.venta)} de la venta` : ""}{t.gastos > 0 ? ` · ${pct(t.utilidad_neta / t.gastos)} sobre lo invertido` : ""}</div></div>
+            <div className="kpi"><div className="label">Publicidad</div><div className="value">{mxn(hayPublicidad ? pubTotal - bonPub : publicidadManual)}</div><div className="sub">{hayPublicidad ? `Product Ads real, ${num(pubDias)} días · sin IVA${bonPub > 0 ? ` · ${mxn(pubTotal)} menos ${mxn(bonPub)} bonificados por ML` : ""} · generó ${mxn(pubVentas)} en ventas` : "monto manual de Configuración (sin datos de Product Ads para este mes)"}</div></div>
+            <div className="kpi"><div className="label">Utilidad neta</div><div className="value">{mxn(utilidadNeta)}</div><div className="sub">tras producto, insumos y toda la publicidad{t.venta > 0 ? ` · ${pct(utilidadNeta / t.venta)} de la venta` : ""}{t.gastos > 0 ? ` · ${pct(utilidadNeta / t.gastos)} sobre lo invertido` : ""}</div></div>
             <div className="kpi"><div className="label">Otros cargos ML</div><div className="value">{mxn(otrosCargos)}</div><div className="sub">{listaCargos.length ? "almacenamiento Full, retiros, eShop, devoluciones…" : "sin datos de facturación para este mes"}</div></div>
             <div className="kpi"><div className="label">Gastos fijos</div><div className="value">{mxn(totalFijos + totalGastosManuales)}</div><div className="sub">{[...Object.entries(fijos).filter(([, v]) => v > 0).map(([k, v]) => `${k} ${mxn(v)}`), ...(totalGastosManuales > 0 ? [`otros ${mxn(totalGastosManuales)}`] : [])].join(" · ") || "configúralos en Configuración"}</div></div>
             {directas.length > 0 && <div className="kpi"><div className="label">Ventas directas</div><div className="value">{mxn(dirUtilidad)}</div><div className="sub">utilidad de {num(dirConCosto.length)} de {num(directas.length)} pedidos fuera de ML · venta {mxn(dirVenta)} · cobrado {mxn(dirCobrado)}{dirSinCosto ? ` · ${dirSinCosto} sin costo capturado: no suman utilidad` : ""}</div></div>}
-            <div className="kpi"><div className="label">Utilidad final</div><div className={`value ${utilidadFinal < 0 ? "zero" : ""}`}>{mxn(utilidadFinal)}</div><div className="sub">neta + directas − publicidad sin producto − otros cargos ML − gastos fijos y del mes</div></div>
+            <div className="kpi"><div className="label">Utilidad final</div><div className={`value ${utilidadFinal < 0 ? "zero" : ""}`}>{mxn(utilidadFinal)}</div><div className="sub">neta − otros cargos ML − gastos fijos y del mes + directas · mismo número que Cierre y Resumen anual</div></div>
             <div className="kpi"><div className="label">Inventario a costo</div><div className="value">{mxn(t.valor_stock)}</div><div className="sub">{num(t.stock_total)} piezas en Full, tránsito, bodega y Amazon</div></div>
           </div>
-          {(t.ordenes_sin_pago > 0 || ventaSinProducto > 50 || sinCosto.length > 0 || pubSinProducto > 0) && (
+          {u && (
+            <details style={{ marginTop: 12 }}>
+              <summary className="muted" style={{ cursor: "pointer" }}>Cómo sale la utilidad final (qué incluye cada renglón)</summary>
+              <ComoSaleUtilidad u={u} />
+            </details>
+          )}
+          {(t.ordenes_sin_pago > 0 || ventaSinProducto > 50 || sinCosto.length > 0 || pubSinProducto > 0 || bonPub > 0) && (
             <ul className="muted" style={{ margin: "12px 0 0", paddingLeft: 18 }}>
-              {pubSinProducto > 0 && <li>{mxn(pubSinProducto)} de publicidad son de publicaciones sin producto asignado; se restan en la utilidad final pero no aparecen por producto.</li>}
+              {pubSinProducto > 0 && <li>{mxn(pubSinProducto)} de publicidad son de publicaciones sin producto asignado; se restan en la utilidad neta pero no aparecen por producto.</li>}
+              {bonPub > 0 && <li>Mercado Libre bonificó {mxn(bonPub)} de publicidad este mes: se descuenta de la publicidad en el total, pero no aparece por producto (las tablas de abajo muestran la publicidad sin bonificar).</li>}
               {t.ordenes_sin_pago > 0 && <li>{num(t.ordenes_sin_pago)} órdenes aún sin cargos reales de Mercado Pago; para ellas se estima recibido = venta − comisión − envío.</li>}
               {ventaSinProducto > 50 && <li>{mxn(ventaSinProducto)} de venta son publicaciones sin producto asignado y no entran en las tablas (revisa <Link href="/publicaciones">Publicaciones</Link>).</li>}
               {sinCosto.length > 0 && <li>Sin costo capturado (utilidad sobreestimada): {sinCosto.map((f) => f.producto).join(", ")}. Captúralo en <Link href="/productos">Catálogo</Link>.</li>}
