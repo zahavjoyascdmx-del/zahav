@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Confirmar } from "@/components/Confirmar";
 import { createClient } from "@/lib/supabase/server";
 import { fechaHora, num } from "@/lib/format";
 import { deshacerInbound, importarInbound } from "../actions";
@@ -78,7 +79,7 @@ export default async function EnviosFullPage({ searchParams }: { searchParams: P
               </div>
               <div style={{ padding: "8px 16px 14px" }}>
                 {i.descontado ? (
-                  <form action={deshacerInbound}><input type="hidden" name="inbound_id" value={i.inbound_id} /><button className="btn small secondary" type="submit">Deshacer descuento (devolver a bodega)</button></form>
+                  <form action={deshacerInbound}><input type="hidden" name="inbound_id" value={i.inbound_id} /><Confirmar mensaje={`¿Deshacer el descuento de la colecta ${i.inbound_id}? Las piezas regresan a bodega.`}>Deshacer descuento (devolver a bodega)</Confirmar></form>
                 ) : (
                   <span className="muted">Solo registrada (no descuenta de bodega).</span>
                 )}

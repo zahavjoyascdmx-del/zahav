@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Confirmar } from "@/components/Confirmar";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { addDays, fechaCorta, mxn, num, todayCdmx } from "@/lib/format";
@@ -166,7 +167,7 @@ export default async function ProveedorPage({ params, searchParams }: { params: 
                 )}
                 <form action={borrarMovimiento} style={{ marginTop: 8 }}>
                   <input type="hidden" name="id" value={m.id} /><input type="hidden" name="proveedor_id" value={p.id} />
-                  <button className="btn small secondary" type="submit" disabled={pzas > 0} title={pzas > 0 ? "Ya tiene piezas recibidas en bodega" : undefined}>Quitar este movimiento</button>
+                  <Confirmar disabled={pzas > 0} title={pzas > 0 ? "Ya tiene piezas recibidas en bodega" : undefined} mensaje={`¿Quitar ${m.tipo === "compra" ? "esta compra" : "este pago"} de ${mxn(m.monto)} del ${fechaCorta(m.fecha)}?${m.tipo === "compra" && m.forma_pago === "contado" ? " También se quita su pago de contado." : ""}`}>Quitar este movimiento</Confirmar>
                   {pzas > 0 && <span className="muted" style={{ marginLeft: 8 }}>No se puede quitar: ya entraron {num(pzas)} piezas a bodega con esta compra.</span>}
                   {m.tipo === "compra" && m.forma_pago === "contado" && <span className="muted" style={{ marginLeft: 8 }}>Al quitarla también se quita su pago de contado.</span>}
                 </form>
@@ -189,7 +190,7 @@ export default async function ProveedorPage({ params, searchParams }: { params: 
         </form>
         <form action={eliminarProveedor} style={{ padding: "0 16px 16px" }}>
           <input type="hidden" name="id" value={p.id} />
-          <button className="btn small secondary" type="submit" disabled={movs.length > 0} title={movs.length > 0 ? "Quita sus movimientos o márcalo inactivo" : undefined}>Eliminar proveedor</button>
+          <Confirmar disabled={movs.length > 0} title={movs.length > 0 ? "Quita sus movimientos o márcalo inactivo" : undefined} mensaje={`¿Eliminar el proveedor ${p.nombre}?`}>Eliminar proveedor</Confirmar>
           {movs.length > 0 && <span className="muted" style={{ marginLeft: 8 }}>Tiene movimientos: mejor márcalo inactivo.</span>}
         </form>
       </details>

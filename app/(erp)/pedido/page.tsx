@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { VerColumnas } from "@/components/VerColumnas";
 import { createClient } from "@/lib/supabase/server";
 import { addDays, dec1, fechaCorta, mxn, num, pct, todayCdmx } from "@/lib/format";
 import { BISUTERIA, calcularFila, esBisuteria, listaMeses, recalcularIndicadores, sugerirPedido, temporadasEn, COBERTURA_TOP, TOP_SELLERS, type FilaCalculada, type FilaReporte, type ProductoSugerido, type VarianteSugerida, type VarianteVenta } from "@/lib/reporte";
@@ -154,7 +155,7 @@ export default async function PedidoPage({ searchParams }: { searchParams: Promi
         <div className="card tight" style={{ marginBottom: 14 }}>
           <h2>Top sellers <span className="muted">· tus {TOP_SELLERS} combinaciones de producto y color más vendidas: se cubren {coberturaTop} días de venta{temporadas.length > 0 ? ` (con ${temporadas.map((t) => `${t.nombre} ×${t.factor}`).join(", ")})` : ""} y reciben presupuesto antes que todo lo demás</span></h2>
           <div className="tbl-wrap">
-            <table className="compact">
+            <VerColumnas /><table className="compact mh-3 mh-4 mh-7 mh-8 mh-10">
               <thead><tr><th>Producto</th><th className="num">Vende/mes</th><th className="num">Venta a cubrir</th><th className="num">Stock (Full + bodega)</th><th className="num">Alcanza</th><th className="num">Pedir</th><th className="num">Costo</th><th className="num">Oro</th><th>Tallas a pedir</th><th>Mandar a Full desde bodega</th></tr></thead>
               <tbody>
                 {tops.map((t) => {
@@ -186,7 +187,7 @@ export default async function PedidoPage({ searchParams }: { searchParams: Promi
         <div className="card pendiente" style={{ marginBottom: 14 }}>
           <h2>Ventas que estás perdiendo por tallas agotadas <span className="muted">· aprox. {mxn(utilidadDiariaPerdida * 30)} de utilidad al mes</span></h2>
           <div className="tbl-wrap">
-            <table className="compact">
+            <VerColumnas /><table className="compact mh-2 mh-4 mh-5 mh-6 mh-7">
               <thead><tr><th>Producto</th><th className="num">Demanda en tallas agotadas</th><th className="num">Tallas agotadas</th><th className="num">De esas, en bodega</th><th className="num">Vende/día (real)</th><th className="num">Vendería/día</th><th className="num">Utilidad/pza</th><th className="num">Utilidad perdida/mes</th></tr></thead>
               <tbody>
                 {perdiendo.map((x) => (
@@ -217,7 +218,7 @@ export default async function PedidoPage({ searchParams }: { searchParams: Promi
         <div className="card tight" style={{ marginBottom: 14 }}>
           <h2>{BISUTERIA} <span className="muted">· proveedor China, aparte de ZAHAV: no usa el presupuesto de arriba ni cuenta como top seller · cubre {cobertura} días de venta · total {mxn(resBisu.total)}</span></h2>
           <div className="tbl-wrap">
-            <table className="compact">
+            <VerColumnas /><table className="compact mh-2 mh-4 mh-6 mh-8">
               <thead><tr><th>Producto</th><th className="num">Vendidas</th><th className="num">Vende/mes</th><th className="num">Stock (Full + bodega)</th><th className="num">Alcanza</th><th className="num">Utilidad/pza</th><th className="num">Pedir</th><th className="num">Costo</th><th>Colores a pedir</th></tr></thead>
               <tbody>
                 {bisu.map((x) => (
@@ -242,7 +243,7 @@ export default async function PedidoPage({ searchParams }: { searchParams: Promi
       <details className="card tight acc">
         <summary><span className="acc-title"><b>Lo que no entra este mes</b><span className="muted">{res.excluidos.length} productos: stock suficiente, sin ventas, sin margen o sin presupuesto</span></span></summary>
         <div className="tbl-wrap">
-          <table className="compact">
+          <VerColumnas /><table className="compact mh-3 mh-4 mh-5 mh-6">
             <thead><tr><th>Producto</th><th className="num">Vendidas</th><th className="num">Vende/día</th><th className="num">Utilidad/pza</th><th className="num">% ganancia</th><th className="num">Stock total</th><th className="num">Alcanza</th><th>Motivo</th></tr></thead>
             <tbody>
               {res.excluidos.map((x) => (
@@ -301,7 +302,7 @@ function FilaPedido({ x, dias }: { x: ProductoSugerido; dias: number }) {
         </span>
       </summary>
       <div className="tbl-wrap">
-        <table className="compact">
+        <VerColumnas /><table className="compact mh-3 mh-4 mh-5 mh-7 mh-9">
           <thead><tr><th>Color</th><th>Talla</th><th className="num">Vendidas {dias}d</th><th className="num">Días sin stock</th><th className="num">Vende/día</th><th className="num">En Full</th><th className="num">Tránsito</th><th className="num">Bodega</th><th className="num">Objetivo</th><th className="num">Pedir</th></tr></thead>
           <tbody>
             {x.variantes.filter((v) => v.piezas > 0 || v.sugerido > 0 || v.agotada).map((v) => (

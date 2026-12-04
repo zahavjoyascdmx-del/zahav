@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Confirmar } from "@/components/Confirmar";
 import { createClient } from "@/lib/supabase/server";
 import { AlertaCompras } from "@/components/AlertaCompras";
 import { addDays, fechaCorta, mxn, num, todayCdmx } from "@/lib/format";
@@ -110,7 +111,7 @@ export default async function GastosPage({ searchParams }: { searchParams: Promi
               <span className="muted" style={{ minWidth: 60 }}>{fechaCorta(g.fecha ?? g.mes)}</span>
               <span style={{ flex: "1 1 200px" }}>{g.concepto}<div className="muted">{categoriaLabel(g.categoria)}{g.metodo ? ` · ${g.metodo}` : ""}{g.nota ? ` · ${g.nota}` : ""}</div></span>
               <b>{mxn(g.monto)}</b>
-              <form action={borrarGasto}><input type="hidden" name="id" value={g.id} /><input type="hidden" name="mes" value={mes} /><button className="btn small secondary" type="submit">Quitar</button></form>
+              <form action={borrarGasto}><input type="hidden" name="id" value={g.id} /><input type="hidden" name="mes" value={mes} /><Confirmar mensaje={`¿Quitar el gasto "${g.concepto}" de ${mxn(g.monto)}?`}>Quitar</Confirmar></form>
             </div>
           ))}
           {gastos.length > 0 && <div style={{ display: "flex", padding: "10px 16px", borderTop: "2px solid var(--line)", fontWeight: 700 }}><span style={{ flex: 1 }}>Total</span>{mxn(totalMes)}</div>}

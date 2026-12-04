@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { VerColumnas } from "@/components/VerColumnas";
 import { createClient } from "@/lib/supabase/server";
 import { mxn, num } from "@/lib/format";
 import type { Utilidad } from "@/components/ComoSaleUtilidad";
@@ -35,7 +36,7 @@ export default async function ReporteAnualPage() {
       </div>
       <div className="card tight">
         <div className="tbl-wrap">
-          <table className="compact">
+          <VerColumnas /><table className="compact mh-2 mh-5 mh-6 mh-7 mh-8 mh-9 mh-11 mh-12 mh-13 mh-14 mh-15 mh-18 mh-19">
             <thead>
               <tr>
                 <th>Mes</th><th className="num">Órdenes</th><th className="num">Piezas</th><th className="num">Venta</th><th className="num">Comisión</th><th className="num">Envíos</th>

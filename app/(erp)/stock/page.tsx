@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { VerColumnas } from "@/components/VerColumnas";
 import { fechaCorta, mxn, num } from "@/lib/format";
 import type { PublicidadSinStock } from "@/components/AlertaPublicidad";
 import type { TallasAgotadas } from "@/components/AlertaTallasPublicidad";
@@ -117,7 +118,7 @@ export default async function StockPage() {
             Apágalo en Mercado Libre → Publicidad. Cuando lo pauses o vuelva a haber piezas, desaparece de aquí.
           </div>
           <div className="tbl-wrap">
-            <table>
+            <VerColumnas /><table className="mh-2 mh-3 mh-5 mh-6">
               <thead><tr><th>Publicación</th><th>Campaña</th><th>Anuncio</th><th>Agotado desde</th><th className="num">En camino</th><th className="num">Gasto 7 días</th><th>Qué hacer</th></tr></thead>
               <tbody>
                 {publicidad.map((p) => (
@@ -150,7 +151,7 @@ export default async function StockPage() {
             Resurte esas tallas, o baja el presupuesto / pausa el anuncio mientras llegan.
           </div>
           <div className="tbl-wrap">
-            <table>
+            <VerColumnas /><table className="mh-2 mh-5 mh-6">
               <thead><tr><th>Publicación</th><th>Campaña</th><th className="num">% de ventas agotado</th><th>Tallas agotadas que se venden (piezas vendidas)</th><th className="num">En camino</th><th className="num">Gasto 7 días</th></tr></thead>
               <tbody>
                 {tallasAgotadas.map((t) => (

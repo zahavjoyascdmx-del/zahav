@@ -1,7 +1,7 @@
 import { Suspense, type ReactNode } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { signOut } from "@/app/login/actions";
-import { Nav } from "@/components/Nav";
+import { Nav, NavCelular } from "@/components/Nav";
 import { Logo } from "@/components/Logo";
 import { AvisoError } from "@/components/AvisoError";
 
@@ -24,7 +24,7 @@ export default async function ErpLayout({ children }: { children: ReactNode }) {
             <Logo width={110} />
             <form action={signOut}><button type="submit" className="chip">Salir</button></form>
           </div>
-          <nav className="topnav"><Nav /></nav>
+          <NavCelular />
         </header>
         <main className="main"><Suspense fallback={null}><AvisoError /></Suspense>{children}</main>
       </div>

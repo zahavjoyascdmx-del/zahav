@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { VerColumnas } from "@/components/VerColumnas";
+import { Confirmar } from "@/components/Confirmar";
 import { createClient } from "@/lib/supabase/server";
 import { dec1, mxn, num, pct, todayCdmx } from "@/lib/format";
 import { BISUTERIA, calcularFila, esBisuteria, listaMeses, mesAnterior, mesSiguiente, nombreMes, ordenSeccion, tituloSeccion, totales, type FilaCalculada, type FilaReporte } from "@/lib/reporte";
@@ -213,7 +215,7 @@ export default async function ReportePage({ searchParams }: { searchParams: Prom
         <div className="card" style={{ marginBottom: 14 }}>
           <h2>ZAHAV y bisutería por separado <span className="muted">· la bisutería de volumen (China) solo genera ventas y baja el % de reclamos; no se mezcla con lo de ZAHAV</span></h2>
           <div className="tbl-wrap">
-            <table className="compact">
+            <VerColumnas /><table className="compact mh-2 mh-4 mh-5 mh-6 mh-7 mh-10">
               <thead><tr><th></th><th className="num">Piezas</th><th className="num">Ventas</th><th className="num">Te depositaron</th><th className="num">Gasto producto</th><th className="num">Insumos</th><th className="num">Publicidad</th><th className="num">Utilidad neta</th><th className="num">% de la venta</th><th className="num">Inventario a costo</th></tr></thead>
               <tbody>
                 {([["ZAHAV (sin bisutería)", tZahav], [BISUTERIA, tBisu]] as const).map(([nombre, x]) => (
@@ -241,7 +243,7 @@ export default async function ReportePage({ searchParams }: { searchParams: Prom
           <div key={titulo} className="card tight" style={{ marginBottom: 14 }}>
             <h2>{titulo} <span className="muted">· {num(st.piezas)} piezas · utilidad neta {mxn(st.utilidad_neta)}</span></h2>
             <div className="tbl-wrap">
-              <table className="compact">
+              <VerColumnas /><table className="compact mh-2 mh-3 mh-4 mh-5 mh-7 mh-9 mh-10 mh-11 mh-12 mh-13 mh-14 mh-15 mh-16 mh-19 mh-20 mh-21 mh-23">
                 <thead>
                   <tr>
                     <th>Producto</th><th className="num">g</th><th className="num">Oro $/g</th><th className="num">Costo</th><th className="num">P. sugerido</th>
@@ -319,7 +321,7 @@ export default async function ReportePage({ searchParams }: { searchParams: Prom
                 {gastos.map((g) => (
                   <tr key={g.id}>
                     <td>{g.concepto}</td><td className="muted">{g.nota ?? ""}</td><td className="num">{mxn(g.monto)}</td>
-                    <td><form action={borrarGasto}><input type="hidden" name="id" value={g.id} /><input type="hidden" name="mes" value={mes} /><button className="btn small secondary" type="submit">Quitar</button></form></td>
+                    <td><form action={borrarGasto}><input type="hidden" name="id" value={g.id} /><input type="hidden" name="mes" value={mes} /><Confirmar mensaje={`¿Quitar el gasto "${g.concepto}" de ${mxn(g.monto)}?`}>Quitar</Confirmar></form></td>
                   </tr>
                 ))}
                 <tr className="total"><td>Total</td><td></td><td className="num">{mxn(totalGastosManuales)}</td><td></td></tr>

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Confirmar } from "@/components/Confirmar";
 import { createClient } from "@/lib/supabase/server";
 import { fechaCorta, mxn, num } from "@/lib/format";
 import { agregarLiquidacion, liquidarSugerido, posponerLiquidacion, quitarLiquidacion } from "./actions";
@@ -185,7 +186,7 @@ export default async function PreciosPage({ searchParams }: { searchParams: Prom
               {reglas.map((r) => (
                 <li key={r.id} style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 4 }}>
                   <span>{r.products?.name ?? r.product_id} · {r.color ?? "todo el producto"}{r.nota ? ` · ${r.nota}` : ""}</span>
-                  <form action={quitarLiquidacion}><input type="hidden" name="id" value={r.id} /><button className="btn ghost" type="submit">Quitar</button></form>
+                  <form action={quitarLiquidacion}><input type="hidden" name="id" value={r.id} /><Confirmar className="btn ghost" mensaje="¿Quitar este producto de liquidación? Volverá a pedirse el margen normal.">Quitar</Confirmar></form>
                 </li>
               ))}
             </ul>

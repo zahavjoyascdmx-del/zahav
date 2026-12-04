@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Confirmar } from "@/components/Confirmar";
 import { createClient } from "@/lib/supabase/server";
 import { Logo } from "@/components/Logo";
 import type { Negocio } from "@/lib/directas";
@@ -98,7 +99,7 @@ export default async function ConfigPage({ searchParams }: { searchParams: Promi
                     <span className={`tag ${m.tipo === "prestamo" ? "warn" : "ok"}`}>{m.tipo === "prestamo" ? "Préstamo" : "Abono"}</span>
                     <b>{m.tipo === "prestamo" ? "+" : "−"}{mxn(m.monto)}</b>
                     <span className="muted" style={{ flex: "1 1 120px" }}>{m.nota ?? ""}</span>
-                    <form action={borrarMovPrestamo}><input type="hidden" name="id" value={m.id} /><button className="btn small secondary" type="submit">Quitar</button></form>
+                    <form action={borrarMovPrestamo}><input type="hidden" name="id" value={m.id} /><Confirmar mensaje={`¿Quitar este ${m.tipo === "prestamo" ? "préstamo" : "abono"} de ${mxn(m.monto)}?`}>Quitar</Confirmar></form>
                   </div>
                 ))}
                 <form action={movimientoPrestamo} className="form-grid" style={{ marginTop: 8 }}>
@@ -111,7 +112,7 @@ export default async function ConfigPage({ searchParams }: { searchParams: Promi
                     <button className="btn small" type="submit">Registrar</button>
                   </div>
                 </form>
-                {movs.length === 0 && <form action={borrarPrestamo} style={{ marginTop: 8 }}><input type="hidden" name="id" value={pr.id} /><button className="btn small secondary" type="submit">Eliminar préstamo</button></form>}
+                {movs.length === 0 && <form action={borrarPrestamo} style={{ marginTop: 8 }}><input type="hidden" name="id" value={pr.id} /><Confirmar mensaje={`¿Eliminar el préstamo "${pr.acreedor}"?`}>Eliminar préstamo</Confirmar></form>}
               </div>
             </details>
           );

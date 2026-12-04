@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { VerColumnas } from "@/components/VerColumnas";
 import { createClient } from "@/lib/supabase/server";
 import { addDays, fechaCorta, mxn, num, todayCdmx } from "@/lib/format";
 
@@ -73,7 +74,7 @@ export default async function VentasPage({ searchParams }: { searchParams: Promi
         <div className="card tight">
           <h2>Por día</h2>
           <div className="tbl-wrap">
-            <table>
+            <VerColumnas /><table className="mh-2 mh-5 mh-6 mh-7">
               <thead><tr><th>Día</th><th className="num">Órdenes</th><th className="num">Piezas</th><th className="num">Venta</th><th className="num">Comisión</th><th className="num">IVA</th><th className="num">ISR</th><th className="num">Depositado</th></tr></thead>
               <tbody>
                 {((porDia.data ?? []) as { fecha: string; ordenes: number; piezas: number; venta: number; comision: number; ret_iva: number; ret_isr: number; neto_recibido: number }[]).slice().reverse().map((d) => (
