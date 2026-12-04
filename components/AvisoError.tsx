@@ -13,7 +13,7 @@ export function AvisoError() {
   return (
     <p className="error" role="alert" style={{ marginBottom: 14 }}>
       ⚠ {error}
-      {sesion && <> <a href="/salir" style={{ textDecoration: "underline", fontWeight: 600 }}>Cerrar sesión y volver a entrar</a></>}
+      {sesion && <> <a href={`/login?sesion=1`} style={{ textDecoration: "underline", fontWeight: 600 }}>Entrar otra vez</a></>}
     </p>
   );
 }

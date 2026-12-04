@@ -214,3 +214,38 @@ export async function borrarMovimiento(fd: FormData) {
   refrescar(proveedorId);
   redirect(`/gastos/proveedor/${proveedorId}`);
 }
+
+// ------------------------------------------------------------------ llegada desde el celular (sin recargar ni perder lo escrito)
+
+export type EstadoLlegada = { ok?: string; error?: string; sesion?: boolean; n?: number };
+
+export async function registrarLlegadaEstado(_prev: EstadoLlegada, fd: FormData): Promise<EstadoLlegada> {
+  const { mensajeError, MENSAJE_SESION } = await import("@/lib/errores");
+  const fallo = (e: unknown): EstadoLlegada => { const m = mensajeError(e); return { error: m, sesion: m === MENSAJE_SESION }; };
+  const id = Number(fd.get("compra_id"));
+  const items: { variant_id: number; qty: number }[] = [];
+  for (const [k, v] of fd.entries()) {
+    if (!k.startsWith("entra__")) continue;
+    const vid = Number(k.slice(7));
+    const qty = Math.max(0, Math.round(Number(String(v).replace(/[^0-9]/g, "")) || 0));
+    if (vid && qty) items.push({ variant_id: vid, qty });
+  }
+  const completa = fd.get("completa") === "on";
+  if (!items.length && !completa) return { error: "Escribe cuántas piezas llegaron en cada talla, o marca “Ya llegó todo”." };
+  const supabase = await createClient();
+  // Cuántas de las que llegan ya estaban en Full (faltantes de envíos a Full de esas tallas): misma regla que la base.
+  const { data: falt, error: e1 } = await supabase.rpc("compra_faltantes_full", { p_compra_id: id });
+  if (e1) return fallo(e1);
+  const faltPorVar = new Map<number, number>();
+  for (const f of (falt ?? []) as { variant_id: number; faltante: number }[]) faltPorVar.set(f.variant_id, (faltPorVar.get(f.variant_id) ?? 0) + Number(f.faltante));
+  const yaEnFull = items.reduce((a, it) => a + Math.min(it.qty, faltPorVar.get(it.variant_id) ?? 0), 0);
+  const { data, error } = await supabase.rpc("compra_registrar_llegada", { p_compra_id: id, p_items: items, p_nota: str(fd, "nota"), p_completa: completa });
+  if (error) return fallo(error);
+  for (const p of ["/gastos", "/", "/bodega", "/pedido", "/reporte", "/stock", "/productos"]) revalidatePath(p);
+  revalidatePath(`/gastos/compra/${id}`);
+  const n = Number(data ?? 0);
+  const partes = [`Llegaron ${n} ${n === 1 ? "pieza" : "piezas"}`];
+  if (yaEnFull) partes.push(`${yaEnFull} ya estaban en Full`);
+  partes.push(`quedan ${n - yaEnFull} en bodega`);
+  return { ok: `${partes.join("; ")}.${completa ? " La compra quedó como recibida completa." : n ? " Si falta mercancía, la compra queda como “llegó una parte”." : ""}`, n: Date.now() };
+}

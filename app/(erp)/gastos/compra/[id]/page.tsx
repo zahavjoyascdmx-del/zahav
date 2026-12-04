@@ -4,7 +4,8 @@ import { createClient } from "@/lib/supabase/server";
 import { fechaCorta, fechaHora, mxn, num } from "@/lib/format";
 import { estadoRecepcion, RECEPCION, type Movimiento } from "@/lib/gastos";
 import { ordenSeccion } from "@/lib/reporte";
-import { marcarRecepcion, registrarLlegada } from "../../actions";
+import { marcarRecepcion } from "../../actions";
+import { LlegadaForm, type ProdLlegada } from "./LlegadaForm";
 
 export const dynamic = "force-dynamic";
 
@@ -43,7 +44,16 @@ export default async function CompraLlegadaPage({ params, searchParams }: { para
   const totalRecibido = recibidos.reduce((a, r) => a + Number(r.qty), 0);
   const llegadas = [...new Set(recibidos.map((r) => r.created_at.slice(0, 16)))];
   const est = estadoRecepcion(c);
-  const formId = "llegada";
+  // Faltantes de envíos a Full de estas tallas (ya están en Full: al llegar no se quedan en bodega)
+  const { data: faltRes } = await supabase.rpc("compra_faltantes_full", { p_compra_id: c.id });
+  const faltPorVar = new Map<number, { n: number; fecha: string }[]>();
+  for (const f of (faltRes ?? []) as { variant_id: number; faltante: number; fecha: string }[]) faltPorVar.set(f.variant_id, [...(faltPorVar.get(f.variant_id) ?? []), { n: Number(f.faltante), fecha: f.fecha }]);
+  const productosForm: ProdLlegada[] = prods.map((p, i) => ({
+    id: p.id, nombre: p.name, abierto: i < 3 && (!c.kilates || p.kilates === c.kilates) && !todos,
+    tallas: vars.filter((v) => v.product_id === p.id && (v.color !== "" || v.talla !== ""))
+      .sort((a, b) => a.color.localeCompare(b.color) || tallaNum(a.talla) - tallaNum(b.talla))
+      .map((v) => ({ id: v.id, color: v.color, talla: v.talla, casa: casa.get(v.id) ?? 0, deEsta: recibidoPorVar.get(v.id) ?? 0, enFull: faltPorVar.get(v.id) ?? [] })),
+  }));
 
   return (
     <>
@@ -58,10 +68,7 @@ export default async function CompraLlegadaPage({ params, searchParams }: { para
         {est && <span className={`tag ${RECEPCION[est].cls}`} style={{ alignSelf: "center" }}>{RECEPCION[est].label}</span>}
       </div>
 
-      {ok !== undefined && <p className="notice" style={{ background: "var(--calm-bg)", color: "var(--calm)", marginBottom: 14 }}>
-        {Number(ok) > 0 ? `Listo: ${num(Number(ok))} piezas sumadas a la bodega.` : "Listo."} {completa ? "La compra quedó como recibida completa." : "Si todavía falta mercancía, la compra queda como \"llegó una parte\"."}
-      </p>}
-      {error === "piezas" && <p className="error" style={{ marginBottom: 14 }}>Escribe cuántas piezas llegaron en cada talla, o marca “Ya llegó todo”.</p>}
+      {ok === "estado" && <p className="aviso-ok" style={{ marginBottom: 14 }}>Estado de la compra actualizado.</p>}
 
       <div className="card" style={{ marginBottom: 14 }}>
         <div className="kpi-row">
@@ -71,44 +78,14 @@ export default async function CompraLlegadaPage({ params, searchParams }: { para
         </div>
       </div>
 
-      <form id={formId} action={registrarLlegada}><input type="hidden" name="compra_id" value={c.id} /></form>
       <div className="card tight" style={{ marginBottom: 14 }}>
         <h2 style={{ padding: "12px 16px 0" }}>¿Qué llegó? <span className="muted">escribe las piezas por talla (se suman a lo que hay en bodega)</span></h2>
         <p className="muted" style={{ padding: "4px 16px 8px" }}>
           {todos ? "Mostrando todos los productos." : <>Productos de {proveedor}{c.kilates ? `; primero los de ${c.kilates}` : ""}. <Link href={`/gastos/compra/${c.id}?todos=1`} style={{ textDecoration: "underline" }}>Ver todos los productos</Link></>}
-          {" "}¿Falta una talla? Agrégala en <Link href="/bodega" style={{ textDecoration: "underline" }}>Bodega</Link> y regresa.
+          {" "}¿Falta una talla? Agrégala abajo sin salir de aquí.
         </p>
         {prods.length === 0 && <p className="muted" style={{ padding: "0 16px 14px" }}>No hay productos activos de {proveedor} en el catálogo. <Link href={`/gastos/compra/${c.id}?todos=1`}>Ver todos</Link>.</p>}
-        {prods.map((p, i) => {
-          const lista = vars.filter((v) => v.product_id === p.id).sort((a, b) => a.color.localeCompare(b.color) || tallaNum(a.talla) - tallaNum(b.talla));
-          const yaLlego = lista.reduce((a, v) => a + (recibidoPorVar.get(v.id) ?? 0), 0);
-          return (
-            <details key={p.id} className="acc" style={{ borderTop: "1px solid var(--line)" }} open={i < 3 && (!c.kilates || p.kilates === c.kilates) && !todos}>
-              <summary><span className="acc-title"><b>{p.name}</b><span className="muted">{lista.length} tallas{yaLlego ? ` · ya llegaron ${num(yaLlego)}` : ""}</span></span></summary>
-              <div className="tbl-wrap">
-                <table className="compact editable">
-                  <thead><tr><th>Color</th><th>Talla</th><th className="num">En bodega</th><th className="num">Llegan (+)</th></tr></thead>
-                  <tbody>
-                    {lista.map((v) => (
-                      <tr key={v.id}>
-                        <td>{v.color || "—"}</td>
-                        <td>{v.talla || "—"}</td>
-                        <td className="num">{num(casa.get(v.id) ?? 0)}{recibidoPorVar.get(v.id) ? <div className="muted">+{num(recibidoPorVar.get(v.id) ?? 0)} de esta compra</div> : null}</td>
-                        <td className="num"><input form={formId} name={`entra__${v.id}`} type="number" inputMode="numeric" min="0" step="1" placeholder="0" style={{ width: 70 }} /></td>
-                      </tr>
-                    ))}
-                    {lista.length === 0 && <tr><td colSpan={4} className="muted">Sin tallas registradas.</td></tr>}
-                  </tbody>
-                </table>
-              </div>
-            </details>
-          );
-        })}
-        <div style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap", padding: "12px 16px 16px", borderTop: "1px solid var(--line)" }}>
-          <input form={formId} name="nota" placeholder="Nota (opcional): factura, quién recibió…" style={{ flex: "1 1 220px" }} />
-          <label className="inline"><input form={formId} type="checkbox" name="completa" /> Ya llegó todo lo de esta compra</label>
-          <button form={formId} className="btn" type="submit">Registrar llegada</button>
-        </div>
+        <LlegadaForm compraId={c.id} productos={productosForm} />
       </div>
 
       {recibidos.length > 0 && (

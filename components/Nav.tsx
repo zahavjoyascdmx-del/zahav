@@ -26,7 +26,7 @@ export function Nav() {
         <div key={g.titulo} className="nav-grupo">
           <div className="nav-titulo">{g.titulo}</div>
           {g.links.map((l) => (
-            <Link key={l.href} href={l.href} className={activo(path, l.href) ? "active" : ""}>{l.label}</Link>
+            <Link key={l.href} href={l.href} prefetch={false} className={activo(path, l.href) ? "active" : ""}>{l.label}</Link>
           ))}
         </div>
       ))}
@@ -49,7 +49,7 @@ export function NavCelular() {
       </nav>
       <nav className="topnav">
         {grupo.links.map((l) => (
-          <Link key={l.href} href={l.href} className={activo(path, l.href) ? "active" : ""} onClick={() => setAbierto(null)}>{l.label}</Link>
+          <Link key={l.href} href={l.href} prefetch={false} className={activo(path, l.href) ? "active" : ""} onClick={() => setAbierto(null)}>{l.label}</Link>
         ))}
       </nav>
     </>

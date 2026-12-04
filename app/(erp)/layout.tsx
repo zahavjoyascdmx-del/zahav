@@ -4,6 +4,7 @@ import { signOut } from "@/app/login/actions";
 import { Nav, NavCelular } from "@/components/Nav";
 import { Logo } from "@/components/Logo";
 import { AvisoError } from "@/components/AvisoError";
+import { BotonEnviar } from "@/components/BotonEnviar";
 
 export default async function ErpLayout({ children }: { children: ReactNode }) {
   const supabase = await createClient();
@@ -16,13 +17,13 @@ export default async function ErpLayout({ children }: { children: ReactNode }) {
         <Nav />
         <div className="spacer" />
         <div className="user">{email}</div>
-        <form action={signOut}><button type="submit">Salir</button></form>
+        <form action={signOut}><BotonEnviar className="" pendiente="Saliendo…" confirmar="¿Cerrar sesión en este teléfono?">Salir</BotonEnviar></form>
       </aside>
       <div className="content">
         <header className="topbar">
           <div className="topbar-row">
             <Logo width={110} />
-            <form action={signOut}><button type="submit" className="chip">Salir</button></form>
+            <form action={signOut}><BotonEnviar className="chip" pendiente="Saliendo…" confirmar="¿Cerrar sesión en este teléfono?">Salir</BotonEnviar></form>
           </div>
           <NavCelular />
         </header>

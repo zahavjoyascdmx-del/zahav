@@ -4,6 +4,8 @@ const SESION = "Tu sesión se venció. Cierra sesión y vuelve a entrar, y guard
 const RED = "No hubo conexión, intenta de nuevo.";
 
 /** Convierte un error de Supabase / red / código en un mensaje claro en español para el dueño. */
+export const MENSAJE_SESION = SESION;
+
 export function mensajeError(e: unknown): string {
   const raw =
     typeof e === "string"
@@ -30,6 +32,8 @@ export function mensajeError(e: unknown): string {
 /** Regresa a la página con ?error=<mensaje claro>. Respeta el #ancla y los parámetros que ya tenga la ruta. */
 export function volverConError(ruta: string, e: unknown): never {
   const [base, hash] = ruta.split("#");
+  // Sesión vencida: al login, y de regreso a la misma página al entrar (el aviso lo da el login).
+  if (mensajeError(e) === SESION) redirect(`/login?sesion=1&next=${encodeURIComponent(base)}`);
   const sep = base.includes("?") ? "&" : "?";
   redirect(`${base}${sep}error=${encodeURIComponent(mensajeError(e))}${hash ? `#${hash}` : ""}`);
 }

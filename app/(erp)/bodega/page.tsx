@@ -4,7 +4,7 @@ import { AlertasFull } from "@/components/AlertasFull";
 import { AlertaCompras } from "@/components/AlertaCompras";
 import { addDays, fechaCorta, mxn, num, todayCdmx } from "@/lib/format";
 import { ordenSeccion } from "@/lib/reporte";
-import { agregarTalla, guardarBodega, registrarEntrada } from "./actions";
+import { BodegaProducto, type TallaBodega } from "./BodegaProducto";
 
 export const dynamic = "force-dynamic";
 
@@ -14,16 +14,20 @@ type Oro = { proveedor: string; kilates: string; precio: number };
 
 const tallaNum = (t: string) => { const n = parseFloat(t.replace(/[^0-9.]/g, "")); return Number.isFinite(n) ? n : 999; };
 
-export default async function BodegaPage({ searchParams }: { searchParams: Promise<{ ok?: string; q?: string; entrada?: string; error?: string; cambios?: string }> }) {
-  const { ok, q, entrada, cambios } = await searchParams;
+export default async function BodegaPage({ searchParams }: { searchParams: Promise<{ ok?: string; q?: string; error?: string }> }) {
+  const { ok, q } = await searchParams;
   const hoy = todayCdmx();
   const desde = addDays(hoy, -89);
   const supabase = await createClient();
-  const [prods, vars, oro, snap] = await Promise.all([
+  const [prods, vars, oro, snap, todasVars, stockRes, comprasRes] = await Promise.all([
     supabase.from("products").select("id,name,category,proveedor,kilates,grams,cost_fixed,active,sort_order,stock_amazon,pieza_menor").eq("active", true),
     supabase.rpc("ventas_variantes_todas", { p_desde: desde, p_hasta: hoy }),
     supabase.from("gold_prices").select("proveedor,kilates,precio").order("mes", { ascending: false }),
     supabase.from("meli_stock_snapshots").select("snapshot_date").order("snapshot_date", { ascending: false }).limit(1).maybeSingle(),
+    // TODAS las tallas del catálogo (la consulta de ventas solo trae las que vendieron en 90 días)
+    supabase.from("variants").select("id,product_id,color,talla").range(0, 4999),
+    supabase.from("stock_bodega").select("variant_id,casa").range(0, 4999),
+    supabase.rpc("compras_sin_recibir", { p_dias: 0 }),
   ]);
   if (vars.error) throw new Error(vars.error.message);
   const precios = (oro.data ?? []) as Oro[];
@@ -35,10 +39,25 @@ export default async function BodegaPage({ searchParams }: { searchParams: Promi
   const productos = ((prods.data ?? []) as Producto[])
     .filter((p) => !filtro || p.name.toLowerCase().includes(filtro))
     .sort((a, b) => ordenSeccion(a.proveedor, a.kilates, a.category) - ordenSeccion(b.proveedor, b.kilates, b.category) || a.sort_order - b.sort_order || a.name.localeCompare(b.name));
+  // Une el catálogo completo de tallas con las ventas/Full de la consulta de ventas.
+  const ventasPorVar = new Map(((vars.data ?? []) as Var[]).map((v) => [v.variant_id, v]));
+  const casaPorVar = new Map(((stockRes.data ?? []) as { variant_id: number; casa: number }[]).map((x) => [x.variant_id, Number(x.casa)]));
+  const activos = new Set(((prods.data ?? []) as Producto[]).map((p) => p.id));
+  const todas: Var[] = ((todasVars.data ?? []) as { id: number; product_id: number; color: string; talla: string }[])
+    .filter((v) => activos.has(v.product_id))
+    .map((v) => ventasPorVar.get(v.id) ?? { product_id: v.product_id, variant_id: v.id, color: v.color ?? "", talla: v.talla ?? "", piezas: 0, available: null, in_transit: null, en_full: false, activa: false, casa: casaPorVar.get(v.id) ?? 0, ultima_venta: null });
   const porProducto = new Map<number, Var[]>();
-  for (const v of (vars.data ?? []) as Var[]) porProducto.set(v.product_id, [...(porProducto.get(v.product_id) ?? []), v]);
-
-  const todas = (vars.data ?? []) as Var[];
+  for (const v of todas) porProducto.set(v.product_id, [...(porProducto.get(v.product_id) ?? []), v]);
+  // Una talla en blanco (sin color ni talla, sin piezas) solo estorba si el producto ya tiene otras tallas
+  // (p. ej. la que se creó por error el 23-nov en Argolla 3mm). En productos de talla única sí se muestra.
+  for (const [pid, l] of porProducto) {
+    if (l.length > 1) porProducto.set(pid, l.filter((v) => v.color !== "" || v.talla !== "" || Number(v.casa) !== 0 || Number(v.piezas) > 0));
+  }
+  // Compras sin recibir por proveedor (para sugerir registrar la llegada desde la compra).
+  const compraPorProv = new Map<string, { id: number; texto: string }>();
+  for (const c of (comprasRes.data ?? []) as { id: number; proveedor: string; fecha: string; monto: number }[]) {
+    if (!compraPorProv.has(c.proveedor)) compraPorProv.set(c.proveedor, { id: c.id, texto: `la compra a ${c.proveedor} del ${fechaCorta(c.fecha)} (${mxn(c.monto)})` });
+  }
   // Piezas menores (baratas): siguen en bodega pero no cuentan en el total ni en el valor.
   const menores = new Set(((prods.data ?? []) as Producto[]).filter((p) => p.pieza_menor).map((p) => p.id));
   const contables = todas.filter((v) => !menores.has(v.product_id));
@@ -54,7 +73,7 @@ export default async function BodegaPage({ searchParams }: { searchParams: Promi
       <div className="page-head">
         <div>
           <h1>Bodega</h1>
-          <div className="muted">Stock fuera de Full, por talla y color. Cuando llegue mercancía, escribe las piezas en "Entra" y registra la entrada (se suman). "En bodega" es para corregir con un conteo. Lo que Mercado Libre recibe en Full se resta solo. Full se actualiza solo (foto del {snap.data ? fechaCorta(snap.data.snapshot_date) : "—"}). <Link href="/bodega/movimientos">Ver historial de movimientos</Link> · <Link href="/bodega/envios-full">Envíos a Full (descuento automático)</Link> · <a href="/bodega/excel">Descargar Excel de existencias</a></div>
+          <div className="muted">Stock fuera de Full, por talla y color. Abre un producto: en "Llegaron +" escribe las piezas que entraron (se suman) y en "En bodega" corrige con un conteo; luego Guardar. Si la mercancía viene de una compra a proveedor, regístrala desde la compra. Lo que Mercado Libre recibe en Full se resta solo. Full se actualiza solo (foto del {snap.data ? fechaCorta(snap.data.snapshot_date) : "—"}). <Link href="/bodega/movimientos">Ver historial de movimientos</Link> · <Link href="/bodega/envios-full">Envíos a Full (descuento automático)</Link> · <a href="/bodega/excel">Descargar Excel de existencias</a></div>
         </div>
         <form method="get" className="inline">
           <input name="q" placeholder="Buscar producto…" defaultValue={q ?? ""} style={{ width: 200 }} />
@@ -64,7 +83,6 @@ export default async function BodegaPage({ searchParams }: { searchParams: Promi
       </div>
       <AlertaCompras />
       <AlertasFull />
-      {ok && <p className="notice" style={{ background: "var(--calm-bg)", color: "var(--calm)", marginBottom: 14 }}>{entrada ? `Entrada registrada: ${entrada} piezas sumadas a la bodega.` : cambios === "0" ? "No cambiaste ningún número; no se guardó nada." : cambios ? `Conteo guardado: ${cambios} ${cambios === "1" ? "número corregido" : "números corregidos"}.` : "Stock guardado."}</p>}
 
       <div className="card" style={{ marginBottom: 14 }}>
         <div className="kpi-row">
@@ -97,60 +115,16 @@ export default async function BodegaPage({ searchParams }: { searchParams: Promi
 
       {productos.map((p) => {
         const lista = (porProducto.get(p.id) ?? []).slice().sort((a, b) => a.color.localeCompare(b.color) || tallaNum(a.talla) - tallaNum(b.talla));
-        const casa = lista.reduce((a, v) => a + Number(v.casa), 0);
-        const full = lista.reduce((a, v) => a + Number(v.available ?? 0), 0);
-        const formId = `b${p.id}`;
-        const entradaId = `e${p.id}`;
+        const tallas: TallaBodega[] = lista.map((v) => ({
+          variant_id: v.variant_id, color: v.color, talla: v.talla, casa: Number(v.casa), full: v.en_full ? Number(v.available ?? 0) : null,
+          transito: v.en_full ? Number(v.in_transit ?? 0) : null, vendidas: Number(v.piezas), agotadaFull: v.en_full && v.activa && (v.available ?? 0) === 0,
+        }));
         return (
-          <details key={p.id} id={`p${p.id}`} className="card tight acc" open={Boolean(filtro) || String(ok) === String(p.id)}>
-            <summary>
-              <span className="acc-title"><b>{p.name}</b><span className="muted">{lista.length} tallas · costo {costo(p) > 0 ? mxn(costo(p)) : "sin capturar"}{p.pieza_menor ? " · pieza menor (no cuenta en el total)" : ""}</span></span>
-              <span className="acc-nums">
-                <span><b>{num(casa)}</b><small>bodega</small></span>
-                <span><b>{num(full)}</b><small>Full</small></span>
-                <span><b>{num(p.stock_amazon)}</b><small>Amazon</small></span>
-              </span>
-            </summary>
-            <form id={formId} action={guardarBodega}><input type="hidden" name="product_id" value={p.id} /></form>
-            <form id={entradaId} action={registrarEntrada}><input type="hidden" name="product_id" value={p.id} /></form>
-            <div className="tbl-wrap">
-              <table className="compact editable">
-                <thead><tr><th>Color</th><th>Talla</th><th className="num">En Full</th><th className="num">Tránsito</th><th className="num">Vendidas 90d</th><th className="num">En bodega</th><th className="num">Entra (+)</th></tr></thead>
-                <tbody>
-                  {lista.map((v) => (
-                    <tr key={v.variant_id}>
-                      <td>{v.color || "—"}</td>
-                      <td>{v.talla || "—"}</td>
-                      <td className={`num ${v.en_full && v.activa && (v.available ?? 0) === 0 ? "zero" : ""}`}>{v.en_full ? num(v.available ?? 0) : "—"}</td>
-                      <td className="num">{v.en_full ? num(v.in_transit ?? 0) : "—"}</td>
-                      <td className="num">{num(v.piezas)}</td>
-                      <td className="num"><input form={formId} type="hidden" name={`orig__${v.variant_id}`} value={v.casa} /><input form={formId} name={`casa__${v.variant_id}`} type="number" min="0" step="1" defaultValue={v.casa} style={{ width: 70 }} /></td>
-                      <td className="num"><input form={entradaId} name={`entra__${v.variant_id}`} type="number" min="0" step="1" placeholder="0" style={{ width: 60 }} /></td>
-                    </tr>
-                  ))}
-                  {lista.length === 0 && <tr><td colSpan={7} className="muted">Sin tallas registradas. Agrega una abajo.</td></tr>}
-                </tbody>
-              </table>
-            </div>
-            <div style={{ display: "flex", gap: 18, alignItems: "center", flexWrap: "wrap", padding: "10px 16px 14px", borderTop: "1px solid var(--line)" }}>
-              <label className="inline muted">En Amazon (total)<input form={formId} type="hidden" name="orig_amazon" value={p.stock_amazon} /><input form={formId} name="amazon" type="number" min="0" step="1" defaultValue={p.stock_amazon} style={{ width: 70 }} /></label>
-              <button form={formId} className="btn small secondary" type="submit">Guardar conteo</button>
-              {lista.length > 0 && (
-                <span className="inline">
-                  <input form={entradaId} name="nota" placeholder="Nota de la entrada (proveedor, factura…)" style={{ width: 240 }} />
-                  <button form={entradaId} className="btn small" type="submit">Registrar entrada</button>
-                </span>
-              )}
-              <form action={agregarTalla} className="inline" style={{ marginLeft: "auto" }}>
-                <input type="hidden" name="product_id" value={p.id} />
-                <span className="muted">Agregar talla:</span>
-                <input name="color" placeholder="Color" list="colores" style={{ width: 100 }} />
-                <input name="talla" placeholder="Talla" style={{ width: 70 }} />
-                <input name="casa" type="number" min="0" step="1" placeholder="Pzas" style={{ width: 70 }} />
-                <button className="btn small secondary" type="submit">Agregar</button>
-              </form>
-            </div>
-          </details>
+          <BodegaProducto key={p.id} productId={p.id} nombre={p.name}
+            sub={`${lista.length} tallas · costo ${costo(p) > 0 ? mxn(costo(p)) : "sin capturar"}${p.pieza_menor ? " · pieza menor (no cuenta en el total)" : ""}`}
+            tallas={tallas} amazon={Number(p.stock_amazon)} abierta={Boolean(filtro) || String(ok) === String(p.id)}
+            compraPendiente={compraPorProv.get(p.proveedor) ?? null}
+            nums={{ casa: lista.reduce((a, v) => a + Number(v.casa), 0), full: lista.reduce((a, v) => a + Number(v.available ?? 0), 0), amazon: Number(p.stock_amazon) }} />
         );
       })}
       <datalist id="colores">{["Amarillo", "Blanco", "Rosa", "Rojo", "Verde", "Azul", "Negro"].map((c) => <option key={c} value={c} />)}</datalist>

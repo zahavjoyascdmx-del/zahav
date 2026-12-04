@@ -174,3 +174,92 @@ export async function deshacerInbound(fd: FormData) {
   revalidar();
   redirect(`/bodega/envios-full?ok=${encodeURIComponent(`Colecta ${id}: piezas devueltas a bodega`)}#inbounds`);
 }
+
+// ------------------------------------------------------------------ captura desde el celular (un formulario por producto)
+
+export type EstadoBodega = { ok?: string; error?: string; sesion?: boolean; confirmar?: string; n?: number };
+
+const entero = (v: FormDataEntryValue | null) => Math.max(0, Math.round(Number(String(v ?? "").replace(/[^0-9]/g, "")) || 0));
+
+/**
+ * Guarda TODO lo de un producto en un solo paso: el conteo de las tallas que cambiaste, las piezas que llegaron
+ * (se suman) y el stock de Amazon. Regresa un estado para mostrar el resultado dentro de la tarjeta sin recargar
+ * ni perder lo escrito. Si mientras contabas se mandaron piezas de esas tallas a Full, pregunta antes de guardar.
+ */
+export async function guardarProductoBodega(_prev: EstadoBodega, fd: FormData): Promise<EstadoBodega> {
+  const { mensajeError, MENSAJE_SESION } = await import("@/lib/errores");
+  const fallo = (e: unknown): EstadoBodega => {
+    const msg = mensajeError(e);
+    return { error: msg, sesion: msg === MENSAJE_SESION };
+  };
+  const productId = Number(fd.get("product_id"));
+  if (!productId) return { error: "Producto inválido." };
+  const cargadoAt = String(fd.get("cargado_at") ?? "");
+  const conteo: { variant_id: number; casa: number; updated_at: string }[] = [];
+  const entradas: { variant_id: number; qty: number }[] = [];
+  for (const [k, v] of fd.entries()) {
+    if (k.startsWith("casa__")) {
+      const id = Number(k.slice(6));
+      const casa = entero(v);
+      const orig = fd.get(`orig__${id}`);
+      if (id && String(v).trim() !== "" && (orig === null || entero(orig) !== casa)) conteo.push({ variant_id: id, casa, updated_at: new Date().toISOString() });
+    } else if (k.startsWith("entra__")) {
+      const id = Number(k.slice(7));
+      const qty = entero(v);
+      if (id && qty) entradas.push({ variant_id: id, qty });
+    }
+  }
+  const amazonCambio = fd.has("amazon") && entero(fd.get("amazon")) !== entero(fd.get("orig_amazon"));
+  if (!conteo.length && !entradas.length && !amazonCambio) return { error: "No cambiaste ningún número. Escribe el conteo nuevo o las piezas que llegaron." };
+
+  const supabase = await createClient();
+  // ¿Se mandaron piezas a Full de estas tallas mientras contabas?
+  if (conteo.length && cargadoAt && fd.get("confirmado") !== "1") {
+    const { data: movs, error } = await supabase.from("stock_movements").select("variant_id,qty")
+      .in("variant_id", conteo.map((c) => c.variant_id)).eq("kind", "a_full").gt("created_at", cargadoAt);
+    if (error) return fallo(error);
+    const total = (movs ?? []).reduce((a, m) => a + Math.abs(Number(m.qty)), 0);
+    if (total > 0) return { confirmar: `Mientras contabas se mandaron ${total} ${total === 1 ? "pieza" : "piezas"} de estas tallas a Full (ya se restaron de bodega). ¿Tu conteo ya las descuenta?` };
+  }
+  if (conteo.length) {
+    const { error } = await supabase.from("stock_bodega").upsert(conteo, { onConflict: "variant_id" });
+    if (error) return fallo(error);
+  }
+  let piezas = 0;
+  if (entradas.length) {
+    const motivo = String(fd.get("motivo") ?? "").trim();
+    const nota = String(fd.get("nota") ?? "").trim();
+    const { data, error } = await supabase.rpc("bodega_entrada", { p_items: entradas, p_nota: [motivo, nota].filter(Boolean).join(" · ") || "Entrada de mercancía" });
+    if (error) return fallo(error);
+    piezas = Number(data ?? 0);
+  }
+  if (amazonCambio) {
+    const { error } = await supabase.from("products").update({ stock_amazon: entero(fd.get("amazon")) }).eq("id", productId);
+    if (error) return fallo(error);
+  }
+  revalidar();
+  const partes = [
+    conteo.length ? `${conteo.length} ${conteo.length === 1 ? "talla contada" : "tallas contadas"}` : "",
+    piezas ? `${piezas} ${piezas === 1 ? "pieza que llegó" : "piezas que llegaron"}` : "",
+    amazonCambio ? "Amazon actualizado" : "",
+  ].filter(Boolean);
+  return { ok: `Guardado: ${partes.join(" · ")}.`, n: Date.now() };
+}
+
+/** Agrega una talla/color nueva a un producto (no crea nada si los dos campos están vacíos). */
+export async function agregarTallaEstado(_prev: EstadoBodega, fd: FormData): Promise<EstadoBodega> {
+  const { mensajeError, MENSAJE_SESION } = await import("@/lib/errores");
+  const productId = Number(fd.get("product_id"));
+  const color = String(fd.get("color") ?? "").trim();
+  const talla = String(fd.get("talla") ?? "").trim().replace(",", ".");
+  if (!productId) return { error: "Producto inválido." };
+  if (!color && !talla) return { error: "Escribe la talla (y el color si aplica) antes de agregar." };
+  const supabase = await createClient();
+  const { data: ya } = await supabase.from("variants").select("id").eq("product_id", productId).eq("color", color).eq("talla", talla).maybeSingle();
+  if (ya) return { error: "Esa talla ya existe en este producto." };
+  const { error } = await supabase.from("variants").insert({ product_id: productId, color, talla });
+  if (error) { const m = mensajeError(error); return { error: m, sesion: m === MENSAJE_SESION }; }
+  revalidar();
+  revalidatePath("/gastos", "layout");
+  return { ok: `Talla ${[color, talla].filter(Boolean).join(" ")} agregada.`, n: Date.now() };
+}
