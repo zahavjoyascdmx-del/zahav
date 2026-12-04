@@ -6,6 +6,7 @@ import { AlertaLiquidacion } from "@/components/AlertaLiquidacion";
 import { AlertaPublicidad } from "@/components/AlertaPublicidad";
 import { AlertaTallasPublicidad } from "@/components/AlertaTallasPublicidad";
 import { Kpi } from "@/components/Kpi";
+import { Deudas, type DeudaDetalle } from "@/components/Deudas";
 import { addDays, fechaCorta, fechaHora, mxn, num, todayCdmx } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -21,12 +22,13 @@ export default async function Home() {
     { label: "Últimos 30 días", desde: addDays(hoy, -29), hasta: hoy },
     { label: "Mes actual", desde: hoy.slice(0, 8) + "01", hasta: hoy },
   ];
-  const [res, dias, prods, sync, stock] = await Promise.all([
+  const [res, dias, prods, sync, stock, deudaRes] = await Promise.all([
     Promise.all(rangos.map((r) => supabase.rpc("ventas_resumen", { p_desde: r.desde, p_hasta: r.hasta }))),
     supabase.rpc("ventas_por_dia", { p_desde: addDays(hoy, -13), p_hasta: hoy }),
     supabase.rpc("ventas_por_producto", { p_desde: addDays(hoy, -29), p_hasta: hoy }),
     supabase.from("sync_runs").select("*").order("id", { ascending: false }).limit(1).maybeSingle(),
     supabase.rpc("stock_full_actual"),
+    supabase.rpc("deuda_al", { p_fecha: hoy }),
   ]);
 
   const resumenes = res.map((r) => (r.data?.[0] ?? { ordenes: 0, piezas: 0, venta: 0, comision: 0, envio: 0, canceladas: 0, ret_iva: 0, ret_isr: 0, cupon: 0, neto_recibido: 0, con_pago: 0 }) as Resumen);
@@ -121,6 +123,7 @@ export default async function Home() {
         <Kpi label="Tallas agotadas en Full" value={num(agotadas)} sub="variantes activas con 0 disponibles" />
         <Kpi label="Canceladas · 30 días" value={num(resumenes[2].canceladas)} sub="órdenes canceladas" />
       </div>
+      <div style={{ marginTop: 14 }}><Deudas d={deudaRes.data as DeudaDetalle | null} titulo="Lo que debes hoy" /></div>
     </>
   );
 }

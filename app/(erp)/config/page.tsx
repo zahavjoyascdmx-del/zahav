@@ -2,13 +2,25 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { Logo } from "@/components/Logo";
 import type { Negocio } from "@/lib/directas";
-import { guardarNegocio } from "./actions";
+import { borrarMovPrestamo, borrarPrestamo, crearPrestamo, guardarNegocio, movimientoPrestamo } from "./actions";
+import { fechaCorta, mxn, todayCdmx } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
-export default async function ConfigPage({ searchParams }: { searchParams: Promise<{ ok?: string }> }) {
-  const { ok } = await searchParams;
+type Prestamo = { id: number; acreedor: string; nota: string | null; activo: boolean };
+type MovPrestamo = { id: number; prestamo_id: number; fecha: string; tipo: "prestamo" | "abono"; monto: number; nota: string | null };
+
+export default async function ConfigPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
+  const { ok, error } = await searchParams;
   const supabase = await createClient();
+  const hoy = todayCdmx();
+  const [prestRes, movPrestRes] = await Promise.all([
+    supabase.from("prestamos").select("id,acreedor,nota,activo").order("id"),
+    supabase.from("prestamo_movimientos").select("id,prestamo_id,fecha,tipo,monto,nota").order("fecha").order("id"),
+  ]);
+  const prestamos = (prestRes.data ?? []) as Prestamo[];
+  const movsPrest = (movPrestRes.data ?? []) as MovPrestamo[];
+  const saldoPrest = (id: number) => movsPrest.filter((m) => m.prestamo_id === id).reduce((a, m) => a + (m.tipo === "prestamo" ? 1 : -1) * Number(m.monto), 0);
   const { data } = await supabase.from("settings").select("key,value").in("key", ["negocio", "gastos_fijos", "presupuesto", "lead_time_days", "buffer_days", "margen_objetivo", "margen_liquidacion", "utilidad_minima_pz", "margen_reducido", "liquidacion_dias", "liquidacion_pct"]);
   const get = (k: string) => (data ?? []).find((r) => r.key === k)?.value;
   const negocio = (get("negocio") ?? {}) as Partial<Negocio>;
@@ -23,6 +35,7 @@ export default async function ConfigPage({ searchParams }: { searchParams: Promi
         </div>
       </div>
       {ok && <p className="notice" style={{ background: "var(--calm-bg)", color: "var(--calm)" }}>Guardado.</p>}
+      {error === "prestamo" && <p className="error">Escribe a quién le debes y un monto mayor a cero.</p>}
       <form action={guardarNegocio}>
         <div className="grid grid-2">
           <div className="card">
@@ -69,6 +82,51 @@ export default async function ConfigPage({ searchParams }: { searchParams: Promi
           </div>
         </div>
       </form>
+      <div id="prestamos" className="card" style={{ marginTop: 14 }}>
+        <h2>Préstamos <span className="muted">· lo que debes fuera de proveedores. Se resta del capital en el Cierre de mes junto con el saldo con proveedores.</span></h2>
+        {prestamos.length === 0 && <p className="muted">Sin préstamos registrados.</p>}
+        {prestamos.map((pr) => {
+          const movs = movsPrest.filter((m) => m.prestamo_id === pr.id);
+          const saldo = saldoPrest(pr.id);
+          return (
+            <details key={pr.id} className="acc" style={{ borderTop: "1px solid var(--line)" }} open={prestamos.length === 1}>
+              <summary><span className="acc-title"><b>{pr.acreedor}</b><span className="muted">{pr.nota ?? ""}</span></span><span className="acc-nums"><span><b>{mxn(saldo)}</b><small>debes hoy</small></span></span></summary>
+              <div style={{ padding: "0 4px 12px" }}>
+                {movs.map((m) => (
+                  <div key={m.id} style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", padding: "4px 0" }}>
+                    <span className="muted" style={{ minWidth: 70 }}>{fechaCorta(m.fecha)}</span>
+                    <span className={`tag ${m.tipo === "prestamo" ? "warn" : "ok"}`}>{m.tipo === "prestamo" ? "Préstamo" : "Abono"}</span>
+                    <b>{m.tipo === "prestamo" ? "+" : "−"}{mxn(m.monto)}</b>
+                    <span className="muted" style={{ flex: "1 1 120px" }}>{m.nota ?? ""}</span>
+                    <form action={borrarMovPrestamo}><input type="hidden" name="id" value={m.id} /><button className="btn small secondary" type="submit">Quitar</button></form>
+                  </div>
+                ))}
+                <form action={movimientoPrestamo} className="form-grid" style={{ marginTop: 8 }}>
+                  <input type="hidden" name="prestamo_id" value={pr.id} />
+                  <label>Movimiento<select name="tipo" defaultValue="abono"><option value="abono">Abono (pagué)</option><option value="prestamo">Me prestaron más</option></select></label>
+                  <label>Fecha<input type="date" name="fecha" defaultValue={hoy} max={hoy} /></label>
+                  <label>Monto<input name="monto" type="number" inputMode="decimal" step="0.01" min="0.01" required /></label>
+                  <label>Nota<input name="nota" placeholder="Opcional" /></label>
+                  <div style={{ gridColumn: "1 / -1", display: "flex", gap: 10, flexWrap: "wrap" }}>
+                    <button className="btn small" type="submit">Registrar</button>
+                  </div>
+                </form>
+                {movs.length === 0 && <form action={borrarPrestamo} style={{ marginTop: 8 }}><input type="hidden" name="id" value={pr.id} /><button className="btn small secondary" type="submit">Eliminar préstamo</button></form>}
+              </div>
+            </details>
+          );
+        })}
+        <details className="acc" style={{ borderTop: "1px solid var(--line)" }}>
+          <summary><span className="acc-title"><b>Nuevo préstamo</b><span className="muted">familia, banco, tarjeta…</span></span></summary>
+          <form action={crearPrestamo} className="form-grid" style={{ padding: "0 4px 12px" }}>
+            <label>¿A quién le debes?<input name="acreedor" required placeholder="Ej. Préstamo familiar" /></label>
+            <label>Fecha<input type="date" name="fecha" defaultValue={hoy} max={hoy} /></label>
+            <label>Monto<input name="monto" type="number" inputMode="decimal" step="0.01" min="0.01" required /></label>
+            <label>Nota<input name="nota" placeholder="Tasa, plazo…" /></label>
+            <div style={{ gridColumn: "1 / -1" }}><button className="btn small" type="submit">Agregar préstamo</button></div>
+          </form>
+        </details>
+      </div>
       <div className="card" style={{ marginTop: 14 }}>
         <h2>Logo en los documentos</h2>
         <div style={{ background: "#fff", padding: 20, border: "1px solid var(--line)", borderRadius: 10, display: "inline-block" }}>

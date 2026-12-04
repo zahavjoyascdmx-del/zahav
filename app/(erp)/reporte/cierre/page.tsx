@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { mxn, num, todayCdmx } from "@/lib/format";
+import { Deudas, type DeudaDetalle } from "@/components/Deudas";
 import { listaMeses, mesAnterior, mesSiguiente, nombreMes } from "@/lib/reporte";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +19,7 @@ type Corte = { fecha: string | null; full_piezas: number | null; full_valor: num
 type Inventario = {
   inicio: Corte; fin: Corte; vendidas_piezas: number; material_vendido: number; entradas_full_piezas: number;
   colectas: { piezas_detectadas: number; no_descontadas: number; dias: number }; inbounds: { n: number; declaradas: number; descontadas: number };
-  mercancia_entrada_costo: number; por_liberar: number; pagos_por_liberar: number; deuda: number; capital: number;
+  mercancia_entrada_costo: number; por_liberar: number; pagos_por_liberar: number; deuda: number; deuda_detalle?: DeudaDetalle; capital: number;
 };
 type Cierre = { mes: string; utilidad: Utilidad; utilidad_anterior: Utilidad; ventas: Ventas; ventas_anterior: Ventas; inventario: Inventario };
 
@@ -74,8 +75,9 @@ export default async function CierreMesPage({ searchParams }: { searchParams: Pr
         <div className="kpi"><div className="label">Utilidad final</div><div className={`value ${Number(u.utilidad_final) < 0 ? "zero" : ""}`}>{mxn(u.utilidad_final)}</div><div className="sub">{delta(u.utilidad_final, ua.utilidad_final)}</div></div>
         <div className="kpi"><div className="label">Te depositaron</div><div className="value">{mxn(v.neto_recibido)}</div><div className="sub">{num(v.ordenes)} órdenes · {num(v.piezas)} piezas · {num(v.reventa_ordenes)} en reventa · {delta(v.neto_recibido, va.neto_recibido)}</div></div>
         <div className="kpi"><div className="label">Inventario a costo</div><div className="value">{mxn(inv.fin.total)}</div><div className="sub">{inv.inicio.total ? delta(inv.fin.total, inv.inicio.total) : "sin foto del mes anterior"}</div></div>
-        <div className="kpi"><div className="label">Capital</div><div className="value">{mxn(inv.capital)}</div><div className="sub">inventario + {mxn(inv.por_liberar)} por liberar en Mercado Pago − deuda {mxn(inv.deuda)} · falta sumar banco y saldo de Mercado Pago</div></div>
+        <div className="kpi"><div className="label">Capital</div><div className="value">{mxn(inv.capital)}</div><div className="sub">inventario + {mxn(inv.por_liberar)} por liberar en Mercado Pago − deudas {mxn(inv.deuda)}{inv.deuda_detalle ? ` (préstamos ${mxn(inv.deuda_detalle.prestamos)} + proveedores ${mxn(inv.deuda_detalle.proveedores)})` : ""} · falta sumar banco y saldo de Mercado Pago</div></div>
       </div>
+      {inv.deuda_detalle && <div style={{ marginTop: 14 }}><Deudas d={inv.deuda_detalle} titulo={`Deudas al cierre de ${nombreMes(mes).toLowerCase()}`} /></div>}
 
       {alertas.length > 0 && (
         <div className="card pendiente" style={{ marginTop: 14 }}>

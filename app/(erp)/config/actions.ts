@@ -34,3 +34,55 @@ export async function guardarNegocio(fd: FormData) {
   revalidatePath("/precios");
   redirect("/config?ok=1");
 }
+
+// ------------------------------------------------------------------ préstamos (deuda que se resta en el capital)
+
+const txt = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim() || null;
+const monto = (fd: FormData) => Number(String(fd.get("monto") ?? "").replace(/[^0-9.]/g, "")) || 0;
+const fechaF = (fd: FormData) => {
+  const f = String(fd.get("fecha") ?? "").slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(f) ? f : undefined;
+};
+const refrescarDeuda = () => { for (const p of ["/config", "/", "/reporte/cierre"]) revalidatePath(p); };
+
+export async function crearPrestamo(fd: FormData) {
+  const acreedor = txt(fd, "acreedor");
+  const m = monto(fd);
+  if (!acreedor || !(m > 0)) redirect("/config?error=prestamo#prestamos");
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("prestamos").insert({ acreedor, nota: txt(fd, "nota") }).select("id").single();
+  if (error) volverConError("/config#prestamos", error);
+  const mov = await supabase.from("prestamo_movimientos").insert({ prestamo_id: data.id, tipo: "prestamo", monto: m, fecha: fechaF(fd), nota: "Préstamo inicial" });
+  if (mov.error) volverConError("/config#prestamos", mov.error);
+  refrescarDeuda();
+  redirect("/config?ok=prestamo#prestamos");
+}
+
+/** Abono (baja la deuda) o más préstamo (la sube) a un préstamo existente. */
+export async function movimientoPrestamo(fd: FormData) {
+  const prestamoId = Number(fd.get("prestamo_id"));
+  const tipo = fd.get("tipo") === "prestamo" ? "prestamo" : "abono";
+  const m = monto(fd);
+  if (!prestamoId || !(m > 0)) redirect("/config?error=prestamo#prestamos");
+  const supabase = await createClient();
+  const { error } = await supabase.from("prestamo_movimientos").insert({ prestamo_id: prestamoId, tipo, monto: m, fecha: fechaF(fd), nota: txt(fd, "nota") });
+  if (error) volverConError("/config#prestamos", error);
+  refrescarDeuda();
+  redirect("/config?ok=prestamo#prestamos");
+}
+
+export async function borrarMovPrestamo(fd: FormData) {
+  const supabase = await createClient();
+  const { error } = await supabase.from("prestamo_movimientos").delete().eq("id", Number(fd.get("id")));
+  if (error) volverConError("/config#prestamos", error);
+  refrescarDeuda();
+  redirect("/config#prestamos");
+}
+
+export async function borrarPrestamo(fd: FormData) {
+  const supabase = await createClient();
+  const { error } = await supabase.from("prestamos").delete().eq("id", Number(fd.get("id")));
+  if (error) volverConError("/config#prestamos", error);
+  refrescarDeuda();
+  redirect("/config#prestamos");
+}
