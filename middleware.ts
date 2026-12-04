@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from "@/lib/supabase/config";
+import { destinoSeguro } from "@/lib/destino";
 
 /**
  * Refresca la sesión de Supabase en CADA request (páginas y Server Actions), con el patrón oficial de @supabase/ssr:
@@ -41,8 +42,7 @@ export async function middleware(request: NextRequest) {
       return redirigir(request, aqui && aqui !== "/" ? `/login?next=${encodeURIComponent(aqui)}` : "/login", cookiesNuevas);
     }
     if (logged && isLogin && request.method === "GET") {
-      const next = request.nextUrl.searchParams.get("next") ?? "/";
-      return redirigir(request, next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/login") ? next : "/", cookiesNuevas);
+      return redirigir(request, destinoSeguro(request.nextUrl.searchParams.get("next")), cookiesNuevas);
     }
     return response;
   } catch (e) {

@@ -2,12 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-
-/** Solo rutas internas de la app (evita redirigir a otro sitio). */
-const destino = (v: FormDataEntryValue | null) => {
-  const s = String(v ?? "");
-  return s.startsWith("/") && !s.startsWith("//") && !s.startsWith("/login") ? s : "/";
-};
+import { destinoSeguro as destino } from "@/lib/destino";
 
 export async function signIn(formData: FormData) {
   const email = String(formData.get("email") ?? "").trim().toLowerCase();

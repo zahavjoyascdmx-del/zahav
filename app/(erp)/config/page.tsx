@@ -58,8 +58,9 @@ export default async function ConfigPage({ searchParams }: { searchParams: Promi
               <label>Publicidad (solo meses sin datos de Product Ads)<input name="publicidad" type="number" step="1" defaultValue={fijos.publicidad ?? 0} /></label>
               <label className="wide">Publicidad en la utilidad<select name="publicidad_iva" defaultValue={((get("publicidad_iva") as { valor?: string } | undefined)?.valor) ?? "con"}>
                 <option value="con">Con IVA: lo que cobra Mercado Libre (recomendado)</option>
-                <option value="sin">Sin IVA (si tu contador acredita el IVA)</option>
-              </select></label>
+                <option value="sin">Sin IVA (solo si tu contador confirma que se acredita)</option>
+              </select>
+                <span className="muted" style={{ fontSize: 11 }}>Solo cambia la publicidad: las comisiones y los cargos de Mercado Libre siguen con IVA. Usa “sin IVA” solo si tu contador confirma que ese IVA se acredita.</span></label>
             </div>
             <h2 style={{ marginTop: 18 }}>Pedido sugerido</h2>
             <div className="form-grid" style={{ gridTemplateColumns: "repeat(2, minmax(0,1fr))" }}>
