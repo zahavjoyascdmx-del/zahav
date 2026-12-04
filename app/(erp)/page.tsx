@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { AlertasFull } from "@/components/AlertasFull";
-import { AlertaCompras } from "@/components/AlertaCompras";
+import { PendientesHoy } from "@/components/PendientesHoy";
 import { AlertaLiquidacion } from "@/components/AlertaLiquidacion";
 import { AlertaPublicidad } from "@/components/AlertaPublicidad";
 import { AlertaTallasPublicidad } from "@/components/AlertaTallasPublicidad";
@@ -38,7 +38,6 @@ export default async function Home() {
 
   return (
     <>
-      <AlertaCompras />
       <AlertasFull />
       <AlertaLiquidacion />
       <AlertaPublicidad />
@@ -51,6 +50,8 @@ export default async function Home() {
           </div>
         </div>
       </div>
+
+      <PendientesHoy />
 
       <div className="grid grid-4">
         {rangos.map((r, i) => {
