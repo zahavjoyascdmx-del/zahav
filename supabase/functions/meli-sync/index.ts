@@ -1,5 +1,5 @@
 // Edge Function: sincronización con Mercado Libre.
-// Se invoca con POST { kind: "incremental" | "daily" | "items" | "stock" | "orders" | "backfill" | "shipments" | "payments" | "visits" | "ads" | "ads_backfill" | "billing" | "token" | "full" }
+// Se invoca con POST { kind: "incremental" | "daily" | "full_ops_backfill" | "items" | "stock" | "orders" | "backfill" | "shipments" | "payments" | "visits" | "ads" | "ads_backfill" | "billing" | "token" | "full" }
 // y el header x-sync-key (clave guardada en private.sync_secrets).
 import { createClient } from "npm:@supabase/supabase-js@2.49.0";
 
@@ -258,41 +258,133 @@ async function syncStock(stats: Json, errors: string[]) {
 
 
 // ---------------------------------------------------------------- operaciones de stock Full (entregas de transferencias) y descuento de bodega
-/** Consulta operaciones solo de los inventarios con movimiento en tránsito (hoy o ayer) y aplica el descuento de bodega. */
-async function syncOperations(stats: Json, errors: string[]) {
-  const today = cdmxDate();
-  const { data: dias } = await sb.from("meli_stock_snapshots").select("snapshot_date").lt("snapshot_date", today)
-    .order("snapshot_date", { ascending: false }).limit(1);
-  const prev = dias?.[0]?.snapshot_date as string | undefined;
-  const { data: hoy } = await sb.from("meli_stock_snapshots").select("inventory_id,in_transit").eq("snapshot_date", today);
-  const { data: ayer } = prev ? await sb.from("meli_stock_snapshots").select("inventory_id,in_transit").eq("snapshot_date", prev) : { data: [] };
-  const ayerMap = new Map<string, number>((ayer ?? []).map((r) => [r.inventory_id as string, Number(r.in_transit)]));
-  const candidatos = (hoy ?? []).filter((r) => Number(r.in_transit) > 0 || (ayerMap.get(r.inventory_id as string) ?? 0) > 0)
-    .map((r) => r.inventory_id as string);
-  const uid = creds!.meli_user_id;
-  const from = new Date(Date.now() - 3 * 86400_000).toISOString().slice(0, 10);
-  const to = new Date(Date.now() + 2 * 86400_000).toISOString().slice(0, 10);
-  const rows: Json[] = [];
-  await pool(candidatos, 4, async (inv) => {
-    const r = await meli(`/stock/fulfillment/operations/search?seller_id=${uid}&inventory_id=${inv}&date_from=${from}&date_to=${to}`);
-    for (const op of r?.results ?? []) {
-      const refs: { type: string; value: string }[] = op.external_references ?? [];
-      rows.push({
-        id: op.id, inventory_id: inv, type: op.type, date_created: op.date_created,
-        fecha: cdmxDate(new Date(op.date_created)),
-        qty_available: op.detail?.available_quantity ?? 0,
-        inbound_id: refs.find((x) => x.type === "inbound_id")?.value ?? null,
-        shipment_id: refs.find((x) => x.type === "shipment_id")?.value ?? null,
-        raw: op, synced_at: new Date().toISOString(),
-      });
+// ML limita mucho /stock/fulfillment/operations/search (429 "over_quota" de forma intermitente, por llamada).
+// Por eso: una llamada a la vez, espera entre llamadas, reintentos con espera creciente, y los inventarios que no
+// se pudieron consultar quedan "pendientes" (settings.full_ops_pendientes) con su fecha desde, para la próxima corrida.
+const OPS_GAP_MS = 1_500;
+const OPS_BACKOFF_MS = [3_000, 8_000, 20_000];
+let lastOpsCall = 0;
+
+class QuotaError extends Error {}
+
+// deno-lint-ignore no-explicit-any
+async function opsGet(path: string): Promise<any> {
+  for (let attempt = 0; ; attempt++) {
+    const wait = lastOpsCall + OPS_GAP_MS - Date.now();
+    if (wait > 0) await sleep(wait);
+    lastOpsCall = Date.now();
+    try {
+      return await meli(path, 3); // attempt=3: sin los reintentos cortos genéricos; el 429 se maneja aquí
+    } catch (e) {
+      const msg = String(e);
+      const retriable = msg.includes("MELI 429") || /MELI 5\d\d/.test(msg);
+      const backoff = OPS_BACKOFF_MS[attempt];
+      if (!retriable) throw e;
+      if (backoff === undefined || timeLeft() < backoff + 15_000) throw new QuotaError(msg.slice(0, 200));
+      await sleep(backoff + Math.floor(Math.random() * 1000));
     }
-  }, errors);
+  }
+}
+
+type Pendientes = Record<string, string>; // inventory_id -> fecha desde (YYYY-MM-DD)
+
+async function leerPendientes(): Promise<Pendientes> {
+  const { data } = await sb.from("settings").select("value").eq("key", "full_ops_pendientes").maybeSingle();
+  return (data?.value as Pendientes) ?? {};
+}
+async function guardarPendientes(p: Pendientes) {
+  await sb.from("settings").upsert({ key: "full_ops_pendientes", value: p, updated_at: new Date().toISOString() });
+}
+const minFecha = (a: string | undefined, b: string) => (a && a < b ? a : b);
+
+/** Inventarios con señal de envío a Full entre `desde` y hoy: algo en tránsito, o que subió lo disponible + en tránsito. */
+async function inventariosConMovimiento(desde: string): Promise<Map<string, string>> {
+  const { data, error } = await sb.from("meli_stock_snapshots")
+    .select("snapshot_date,inventory_id,available,in_transit")
+    .gte("snapshot_date", addDays(desde, -1)).order("snapshot_date", { ascending: true }).limit(20000);
+  if (error) throw new Error(error.message);
+  const prev = new Map<string, number>();
+  const out = new Map<string, string>(); // inventory_id -> primera fecha con movimiento
+  for (const r of data ?? []) {
+    const inv = r.inventory_id as string;
+    const d = r.snapshot_date as string;
+    const t = Number(r.available) + Number(r.in_transit);
+    const p = prev.get(inv);
+    if (d >= desde && (Number(r.in_transit) > 0 || (p !== undefined && t > p))) {
+      if (!out.has(inv)) out.set(inv, addDays(d, -1));
+    }
+    prev.set(inv, t);
+  }
+  return out;
+}
+function addDays(d: string, n: number) {
+  const x = new Date(d + "T12:00:00Z");
+  x.setUTCDate(x.getUTCDate() + n);
+  return x.toISOString().slice(0, 10);
+}
+
+/**
+ * Consulta las operaciones de los inventarios con movimiento reciente más los pendientes de corridas anteriores.
+ * `budgetMs`: tiempo máximo para esta parte (para no quitarle tiempo a órdenes y pagos en la corrida de cada hora).
+ * `backfillDesde`: además, todos los inventarios con movimiento desde esa fecha (recuperar huecos).
+ */
+async function syncOperations(stats: Json, errors: string[], budgetMs: number, backfillDesde?: string) {
+  const today = cdmxDate();
+  const opsStart = Date.now();
+  const pend = await leerPendientes();
+  const reciente = await inventariosConMovimiento(addDays(today, -1));
+  for (const [inv, d] of reciente) pend[inv] = minFecha(pend[inv], minFecha(d, addDays(today, -3)));
+  if (backfillDesde) {
+    for (const [inv, d] of await inventariosConMovimiento(backfillDesde)) pend[inv] = minFecha(pend[inv], d);
+  }
+  // Primero los más atrasados.
+  const cola = Object.entries(pend).sort((a, b) => a[1].localeCompare(b[1]));
+  const uid = creds!.meli_user_id;
+  const to = addDays(today, 2);
+  const rows: Json[] = [];
+  let ok = 0, fallidos = 0;
+  for (const [inv, from] of cola) {
+    if (Date.now() - opsStart > budgetMs || timeLeft() < 20_000) break;
+    try {
+      // deno-lint-ignore no-explicit-any
+      const res: any[] = [];
+      let scroll: string | null = null;
+      for (let page = 0; page < 20; page++) {
+        const r = await opsGet(`/stock/fulfillment/operations/search?seller_id=${uid}&inventory_id=${inv}&date_from=${from}&date_to=${to}${scroll ? "&scroll=" + encodeURIComponent(scroll) : ""}`);
+        res.push(...(r?.results ?? []));
+        scroll = r?.paging?.scroll ?? null;
+        if (!scroll || !(r?.results ?? []).length || res.length >= Number(r?.paging?.total ?? 0)) break;
+      }
+      for (const op of res) {
+        const refs: { type: string; value: string }[] = op.external_references ?? [];
+        rows.push({
+          id: op.id, inventory_id: inv, type: op.type, date_created: op.date_created,
+          fecha: cdmxDate(new Date(op.date_created)),
+          qty_available: op.detail?.available_quantity ?? 0,
+          inbound_id: refs.find((x) => x.type === "inbound_id")?.value ?? null,
+          shipment_id: refs.find((x) => x.type === "shipment_id")?.value ?? null,
+          raw: op, synced_at: new Date().toISOString(),
+        });
+      }
+      delete pend[inv];
+      ok++;
+    } catch (e) {
+      fallidos++;
+      if (!(e instanceof QuotaError)) errors.push("operaciones Full " + inv + ": " + String(e).slice(0, 200));
+    }
+  }
   await upsert("meli_stock_operations", rows);
+  await guardarPendientes(pend);
   stats.operations = rows.length;
-  stats.operations_inventarios = candidatos.length;
-  const { data: res, error } = await sb.rpc("bodega_aplicar_envios_full", { p_fecha: today });
+  stats.operations_inventarios = ok;
+  stats.operations_pendientes = Object.keys(pend).length;
+  if (fallidos) stats.operations_reintentar = fallidos;
+  // Solo es "error" si hay pendientes con más de 2 días de atraso: un 429 suelto se recupera en la siguiente corrida.
+  const atrasados = Object.values(pend).filter((d) => d < addDays(today, -5)).length;
+  if (atrasados) errors.push(`operaciones Full: ${atrasados} inventarios con más de 2 días sin poder consultarse (ML responde límite de consultas)`);
+  const { data: resB, error } = await sb.rpc("bodega_aplicar_envios_full", { p_fecha: today });
   if (error) errors.push("bodega_aplicar_envios_full: " + error.message);
-  else stats.bodega = res;
+  else stats.bodega = resB;
 }
 
 // ---------------------------------------------------------------- órdenes
@@ -568,12 +660,14 @@ async function syncAdsBackfill(stats: Json, errors: string[]) {
 let lastBillingCall = 0;
 async function billingGet(path: string) {
   const wait = lastBillingCall + 13_000 - Date.now();
+  if (timeLeft() < wait + 15_000) throw new Error("billing: sin tiempo, se reintenta en la próxima corrida");
   if (wait > 0) await sleep(wait);
   lastBillingCall = Date.now();
   try {
     return await meli(path, 3, {}, true); // attempt=3: sin reintentos internos, el 429 se maneja aquí
   } catch (e) {
     if (String(e).includes("429")) {
+      if (timeLeft() < 61_000 + 15_000) throw new Error("billing: ML pidió esperar (429) y ya no hay tiempo; se reintenta en la próxima corrida");
       await sleep(61_000);
       lastBillingCall = Date.now();
       return await meli(path, 3, {}, true);
@@ -644,8 +738,18 @@ Deno.serve(async (req: Request) => {
   const stats: Json = {};
   const errors: string[] = [];
 
+  // Corridas que se quedaron "running" (la función se cortó por tiempo): se marcan como expiradas.
+  await sb.from("sync_runs").update({
+    status: "expired", finished_at: new Date().toISOString(),
+    error: "La corrida no terminó (se agotó el tiempo de la función). Se marcó como expirada automáticamente.",
+  }).eq("status", "running").lt("started_at", new Date(Date.now() - 15 * 60_000).toISOString());
+
   const { data: run } = await sb.from("sync_runs").insert({ kind }).select("id").single();
+  let finished = false;
   const finish = async (status: string, err?: string) => {
+    if (finished) return;
+    finished = true;
+    clearTimeout(guard);
     await sb.from("sync_runs").update({
       finished_at: new Date().toISOString(),
       status,
@@ -654,11 +758,22 @@ Deno.serve(async (req: Request) => {
     }).eq("id", run?.id);
   };
 
+  // Seguro: si algo se alarga más de la cuenta, la corrida se cierra antes de que la plataforma corte la función.
+  const guard = setTimeout(() => {
+    errors.push("Tiempo agotado: la corrida se cerró antes de terminar; lo pendiente sigue en la próxima.");
+    finish("partial").catch(() => {});
+  }, DEADLINE_MS + 20_000);
+
   try {
     await loadCreds();
     const has = (...k: string[]) => k.includes(kind);
     if (has("items", "daily", "full")) await syncItems(stats, errors);
-    if (has("stock", "incremental", "daily", "full")) { await syncStock(stats, errors); await syncOperations(stats, errors); }
+    if (has("stock", "incremental", "daily", "full")) {
+      await syncStock(stats, errors);
+      await syncOperations(stats, errors, kind === "incremental" ? 35_000 : 60_000);
+    }
+    // Recuperar huecos de operaciones de Full: { kind: "full_ops_backfill", from: "2026-11-28" }. Se repite hasta que no queden pendientes.
+    if (has("full_ops_backfill")) await syncOperations(stats, errors, 100_000, String(body.from ?? addDays(cdmxDate(), -7)));
     if (has("orders", "incremental", "full")) await syncOrdersIncremental(stats, Number(body.days ?? 60));
     if (has("backfill")) await syncOrdersBackfill(stats, body.from);
     if (has("shipments", "incremental", "backfill", "full")) await syncShipments(stats, errors, Number(body.limit ?? 150));
@@ -668,7 +783,13 @@ Deno.serve(async (req: Request) => {
     // Cada hora: gasto de hoy y estado de los anuncios (para el aviso de publicidad sin stock en Full).
     if (has("incremental")) await syncAds(stats, errors, 1);
     if (has("ads_backfill")) await syncAdsBackfill(stats, errors);
-    if (has("billing")) await syncBilling(stats, errors, Number(body.periods ?? 2), Array.isArray(body.keys) ? body.keys.map(String) : undefined);
+    if (has("billing")) {
+      try {
+        await syncBilling(stats, errors, Number(body.periods ?? 2), Array.isArray(body.keys) ? body.keys.map(String) : undefined);
+      } catch (e) {
+        errors.push(String(e).slice(0, 300));
+      }
+    }
     if (has("token")) { await refreshToken(); stats.token = "renovado"; }
     await finish(errors.length ? "partial" : "ok");
     return json({ ok: true, run: run?.id, kind, stats, errors: errors.slice(0, 20) });
