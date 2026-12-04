@@ -5,6 +5,8 @@ import { AlertaLiquidacion } from "@/components/AlertaLiquidacion";
 import { AlertaPublicidad } from "@/components/AlertaPublicidad";
 import { AlertaTallasPublicidad } from "@/components/AlertaTallasPublicidad";
 import { Kpi } from "@/components/Kpi";
+import { DatosAlDia } from "@/components/DatosAlDia";
+import { AlertaInsumos } from "@/components/AlertaInsumos";
 import { addDays, fechaCorta, fechaHora, mxn, num, todayCdmx } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -20,11 +22,10 @@ export default async function Home() {
     { label: "Últimos 30 días", desde: addDays(hoy, -29), hasta: hoy },
     { label: "Mes actual", desde: hoy.slice(0, 8) + "01", hasta: hoy },
   ];
-  const [res, dias, prods, sync, stock] = await Promise.all([
+  const [res, dias, prods, stock] = await Promise.all([
     Promise.all(rangos.map((r) => supabase.rpc("ventas_resumen", { p_desde: r.desde, p_hasta: r.hasta }))),
     supabase.rpc("ventas_por_dia", { p_desde: addDays(hoy, -13), p_hasta: hoy }),
     supabase.rpc("ventas_por_producto", { p_desde: addDays(hoy, -29), p_hasta: hoy }),
-    supabase.from("sync_runs").select("*").order("id", { ascending: false }).limit(1).maybeSingle(),
     supabase.rpc("stock_full_actual"),
   ]);
 
@@ -39,12 +40,12 @@ export default async function Home() {
       <AlertaLiquidacion />
       <AlertaPublicidad />
       <AlertaTallasPublicidad />
+      <AlertaInsumos />
       <div className="page-head">
         <div>
           <h1>Resumen</h1>
-          <div className="muted">
-            Datos reales de Mercado Libre · última sincronización {sync.data ? fechaHora(sync.data.finished_at ?? sync.data.started_at) : "pendiente"}
-          </div>
+          <div className="muted">Datos reales de Mercado Libre</div>
+          <DatosAlDia />
         </div>
       </div>
 

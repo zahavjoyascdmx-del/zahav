@@ -74,3 +74,18 @@ export async function guardarEmpaques(fd: FormData) {
   revalidatePath("/insumos");
   redirect("/insumos?ok=empaques#empaques");
 }
+
+/**
+ * El dueño confirma descontar los envíos a Full detectados desde el último conteo que todavía no se habían descontado:
+ * a partir de ahora los envíos a Full cuentan desde la fecha del conteo.
+ */
+export async function aplicarFullPendiente() {
+  const supabase = await createClient();
+  const { data } = await supabase.from("settings").select("value").eq("key", "insumos_fecha_conteo").maybeSingle();
+  const desde = fecha((data?.value as string | null) ?? null);
+  const { error } = await supabase.from("settings")
+    .upsert({ key: "insumos_full_auto_desde", value: desde, updated_at: new Date().toISOString() }, { onConflict: "key" });
+  if (error) throw new Error(error.message);
+  revalidatePath("/insumos");
+  redirect("/insumos?ok=full");
+}
