@@ -15,15 +15,18 @@ type Oro = { proveedor: string; kilates: string; precio: number; mes: string };
 export default async function ProductosPage({ searchParams }: { searchParams: Promise<{ ok?: string }> }) {
   const { ok } = await searchParams;
   const supabase = await createClient();
-  const [prods, oro, cats] = await Promise.all([
+  const [prods, oro, cats, provRes] = await Promise.all([
     supabase.from("products").select("*").order("sort_order").order("name"),
     supabase.from("gold_prices").select("proveedor,kilates,precio,mes").order("mes", { ascending: false }),
     supabase.from("products").select("category"),
+    supabase.from("proveedores").select("nombre,activo").order("nombre"),
   ]);
   const rows = ((prods.data ?? []) as Producto[]).sort((a, b) => ordenSeccion(a.proveedor, a.kilates, a.category) - ordenSeccion(b.proveedor, b.kilates, b.category) || a.sort_order - b.sort_order);
   const precios = (oro.data ?? []) as Oro[];
   const ultimo = (p: string, k: string | null) => (k ? precios.find((x) => x.proveedor === p && x.kilates === k)?.precio : undefined);
-  const proveedores = [...new Set([...ORDEN_PROVEEDOR, ...rows.map((r) => r.proveedor)])];
+  // Proveedor: se elige de la tabla de proveedores (Gastos y proveedores), ya no es texto libre.
+  const proveedores = ((provRes.data ?? []) as { nombre: string; activo: boolean }[]).filter((p) => p.activo).map((p) => p.nombre)
+    .sort((a, b) => (ORDEN_PROVEEDOR.indexOf(a) + 1 || 99) - (ORDEN_PROVEEDOR.indexOf(b) + 1 || 99) || a.localeCompare(b));
   const categorias = [...new Set((cats.data ?? []).map((c) => c.category).filter(Boolean))] as string[];
 
   return (
@@ -32,12 +35,11 @@ export default async function ProductosPage({ searchParams }: { searchParams: Pr
         <div>
           <h1>Catálogo</h1>
           <div className="muted">
-            Lo que en tu Excel eran columnas fijas: gramaje, costo de piedra o de pieza, proveedor (a quién le compras el oro), insumo por pieza y stock en Amazon. El stock en bodega por talla se captura en <Link href="/bodega">Bodega</Link>. Guarda cada fila que cambies.
+            Lo que en tu Excel eran columnas fijas: gramaje, costo de piedra o de pieza, proveedor (a quién le compras el oro), insumo por pieza y stock en Amazon. El stock en bodega por talla se captura en <Link href="/bodega">Bodega</Link>. Guarda cada fila que cambies. El proveedor se elige de la lista; si falta uno, agrégalo en <Link href="/gastos#proveedores">Gastos y proveedores</Link>.
           </div>
         </div>
       </div>
       {ok && <p className="notice" style={{ background: "var(--calm-bg)", color: "var(--calm)", marginBottom: 14 }}>Producto guardado. Reporte y pedido recalculados.</p>}
-      <datalist id="proveedores">{proveedores.map((p) => <option key={p} value={p} />)}</datalist>
       <datalist id="categorias">{categorias.map((c) => <option key={c} value={c} />)}</datalist>
       <div className="card tight">
         <div className="tbl-wrap">
@@ -60,7 +62,10 @@ export default async function ProductosPage({ searchParams }: { searchParams: Pr
                       <b>{p.name}</b>
                     </td>
                     <td><input form={formId} name="category" list="categorias" defaultValue={p.category ?? ""} style={{ width: 150 }} /></td>
-                    <td><input form={formId} name="proveedor" list="proveedores" defaultValue={p.proveedor} style={{ width: 110 }} /></td>
+                    <td><select form={formId} name="proveedor" defaultValue={p.proveedor} style={{ width: 120 }}>
+                      {!proveedores.includes(p.proveedor) && <option value={p.proveedor}>{p.proveedor}</option>}
+                      {proveedores.map((x) => <option key={x} value={x}>{x}</option>)}
+                    </select></td>
                     <td>
                       <select form={formId} name="kilates" defaultValue={p.kilates ?? ""}>
                         <option value="">—</option><option value="10k">10k</option><option value="14k">14k</option><option value="18k">18k</option>

@@ -34,7 +34,11 @@ export default async function CierreMesPage({ searchParams }: { searchParams: Pr
   const meses = listaMeses(todayCdmx(), 13);
   const mes = meses.some((m) => m.mes === mesParam) ? (mesParam as string) : meses[0].mes;
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("cierre_mes", { p_mes: mes });
+  const [{ data, error }, sinRecibirRes] = await Promise.all([
+    supabase.rpc("cierre_mes", { p_mes: mes }),
+    supabase.rpc("compras_sin_recibir", { p_dias: 0 }),
+  ]);
+  const sinRecibir = ((sinRecibirRes.data ?? []) as { fecha: string; monto: number; proveedor: string }[]).filter((x) => x.fecha < mesSiguiente(mes));
   if (error) throw new Error(error.message);
   const c = data as Cierre;
   const u = c.utilidad, ua = c.utilidad_anterior, v = c.ventas, va = c.ventas_anterior, inv = c.inventario;
@@ -47,7 +51,8 @@ export default async function CierreMesPage({ searchParams }: { searchParams: Pr
   if (u.productos_sin_costo.length) alertas.push(`${u.productos_sin_costo.length} productos vendidos sin costo en Catálogo (entran como utilidad completa): ${u.productos_sin_costo.map((p) => p.producto).join(", ")}.`);
   if (Number(v.en_disputa) > 0) alertas.push(`${num(v.en_disputa)} ventas en disputa por ${mxn(v.disputa_monto)}: están contadas como cobradas y pueden perderse.`);
   if (cancelPct > 15) alertas.push(`Cancelaciones y devoluciones altas: ${cancelPct.toFixed(0)}% de las órdenes del mes.`);
-  if (Number(inv.colectas.no_descontadas) > 0) alertas.push(`${num(inv.colectas.no_descontadas)} piezas enviadas a Full en el mes sin descontar de bodega: sube los CSV de esas colectas en Bodega → Envíos a Full.`);
+  if (Number(inv.colectas.no_descontadas) > 0) alertas.push(`${num(inv.colectas.no_descontadas)} piezas enviadas a Full en el mes sin descontar de bodega: abre Ingresos a Full y aprieta "Revisar ahora" para descontarlas (o sube el CSV de la colecta en Bodega → Envíos a Full).`);
+  if (sinRecibir.length) alertas.push(`${sinRecibir.length === 1 ? "1 compra" : `${sinRecibir.length} compras`} a proveedor sin entrada a bodega (${mxn(sinRecibir.reduce((a, x) => a + Number(x.monto), 0))}: ${sinRecibir.map((x) => x.proveedor).join(", ")}): el inventario y el capital salen bajos. Ve a Gastos y proveedores y usa "Registrar llegada" en cada compra.`);
   if (u.directas.sin_costo > 0) alertas.push(`${u.directas.sin_costo} ventas directas sin costo capturado: no suman utilidad hasta que les pongas costo.`);
   if (!Number(u.gastos_mes)) alertas.push("No hay gastos del mes capturados (sueldos, renta, envíos, etc.): la utilidad final es antes de esos gastos.");
 

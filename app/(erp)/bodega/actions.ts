@@ -7,29 +7,42 @@ import { volverConError } from "@/lib/errores";
 
 const revalidar = () => { for (const p of ["/bodega", "/pedido", "/reporte", "/productos", "/stock", "/ingresos-full"]) revalidatePath(p); };
 
-/** Guarda el stock en bodega de todas las tallas de un producto. Campos: casa__<variant_id>, amazon. */
+/**
+ * Guarda el conteo de bodega de un producto. SOLO guarda las tallas cuyo número cambió el usuario
+ * (compara con orig__<variant_id>, el valor que tenía la página al abrirse). Así no se deshacen
+ * llegadas o descuentos automáticos a Full que pasaron mientras la página estaba abierta.
+ * Campos: casa__<variant_id>, orig__<variant_id>, amazon, orig_amazon.
+ */
 export async function guardarBodega(fd: FormData) {
   const productId = Number(fd.get("product_id"));
   if (!productId) volverConError("/bodega", "Producto inválido");
+  const entero = (v: FormDataEntryValue | null) => Math.max(0, Math.round(Number(String(v ?? "").replace(/[^0-9]/g, "")) || 0));
   const filas: { variant_id: number; casa: number; updated_at: string }[] = [];
   for (const [k, v] of fd.entries()) {
     if (!k.startsWith("casa__")) continue;
     const id = Number(k.slice(6));
-    const casa = Math.max(0, Math.round(Number(String(v).replace(/[^0-9]/g, "")) || 0));
-    if (id) filas.push({ variant_id: id, casa, updated_at: new Date().toISOString() });
+    const casa = entero(v);
+    const orig = fd.get(`orig__${id}`);
+    if (!id || (orig !== null && entero(orig) === casa)) continue;
+    filas.push({ variant_id: id, casa, updated_at: new Date().toISOString() });
   }
   const supabase = await createClient();
   if (filas.length) {
     const { error } = await supabase.from("stock_bodega").upsert(filas, { onConflict: "variant_id" });
     if (error) volverConError(`/bodega#p${productId}`, error);
   }
+  let cambios = filas.length;
   if (fd.has("amazon")) {
-    const amazon = Math.max(0, Math.round(Number(String(fd.get("amazon")).replace(/[^0-9]/g, "")) || 0));
-    const { error } = await supabase.from("products").update({ stock_amazon: amazon }).eq("id", productId);
-    if (error) volverConError(`/bodega#p${productId}`, error);
+    const amazon = entero(fd.get("amazon"));
+    const orig = fd.get("orig_amazon");
+    if (orig === null || entero(orig) !== amazon) {
+      const { error } = await supabase.from("products").update({ stock_amazon: amazon }).eq("id", productId);
+      if (error) volverConError(`/bodega#p${productId}`, error);
+      cambios += 1;
+    }
   }
   revalidar();
-  redirect(`/bodega?ok=${productId}#p${productId}`);
+  redirect(`/bodega?ok=${productId}&cambios=${cambios}#p${productId}`);
 }
 
 /** Agrega una talla/color que no existe todavía como variante, con su stock en bodega. */

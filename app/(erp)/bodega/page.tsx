@@ -14,8 +14,8 @@ type Oro = { proveedor: string; kilates: string; precio: number };
 
 const tallaNum = (t: string) => { const n = parseFloat(t.replace(/[^0-9.]/g, "")); return Number.isFinite(n) ? n : 999; };
 
-export default async function BodegaPage({ searchParams }: { searchParams: Promise<{ ok?: string; q?: string; entrada?: string; error?: string }> }) {
-  const { ok, q, entrada } = await searchParams;
+export default async function BodegaPage({ searchParams }: { searchParams: Promise<{ ok?: string; q?: string; entrada?: string; error?: string; cambios?: string }> }) {
+  const { ok, q, entrada, cambios } = await searchParams;
   const hoy = todayCdmx();
   const desde = addDays(hoy, -89);
   const supabase = await createClient();
@@ -64,7 +64,7 @@ export default async function BodegaPage({ searchParams }: { searchParams: Promi
       </div>
       <AlertaCompras />
       <AlertasFull />
-      {ok && <p className="notice" style={{ background: "var(--calm-bg)", color: "var(--calm)", marginBottom: 14 }}>{entrada ? `Entrada registrada: ${entrada} piezas sumadas a la bodega.` : "Stock guardado."}</p>}
+      {ok && <p className="notice" style={{ background: "var(--calm-bg)", color: "var(--calm)", marginBottom: 14 }}>{entrada ? `Entrada registrada: ${entrada} piezas sumadas a la bodega.` : cambios === "0" ? "No cambiaste ningún número; no se guardó nada." : cambios ? `Conteo guardado: ${cambios} ${cambios === "1" ? "número corregido" : "números corregidos"}.` : "Stock guardado."}</p>}
 
       <div className="card" style={{ marginBottom: 14 }}>
         <div className="kpi-row">
@@ -124,7 +124,7 @@ export default async function BodegaPage({ searchParams }: { searchParams: Promi
                       <td className={`num ${v.en_full && v.activa && (v.available ?? 0) === 0 ? "zero" : ""}`}>{v.en_full ? num(v.available ?? 0) : "—"}</td>
                       <td className="num">{v.en_full ? num(v.in_transit ?? 0) : "—"}</td>
                       <td className="num">{num(v.piezas)}</td>
-                      <td className="num"><input form={formId} name={`casa__${v.variant_id}`} type="number" min="0" step="1" defaultValue={v.casa} style={{ width: 70 }} /></td>
+                      <td className="num"><input form={formId} type="hidden" name={`orig__${v.variant_id}`} value={v.casa} /><input form={formId} name={`casa__${v.variant_id}`} type="number" min="0" step="1" defaultValue={v.casa} style={{ width: 70 }} /></td>
                       <td className="num"><input form={entradaId} name={`entra__${v.variant_id}`} type="number" min="0" step="1" placeholder="0" style={{ width: 60 }} /></td>
                     </tr>
                   ))}
@@ -133,7 +133,7 @@ export default async function BodegaPage({ searchParams }: { searchParams: Promi
               </table>
             </div>
             <div style={{ display: "flex", gap: 18, alignItems: "center", flexWrap: "wrap", padding: "10px 16px 14px", borderTop: "1px solid var(--line)" }}>
-              <label className="inline muted">En Amazon (total)<input form={formId} name="amazon" type="number" min="0" step="1" defaultValue={p.stock_amazon} style={{ width: 70 }} /></label>
+              <label className="inline muted">En Amazon (total)<input form={formId} type="hidden" name="orig_amazon" value={p.stock_amazon} /><input form={formId} name="amazon" type="number" min="0" step="1" defaultValue={p.stock_amazon} style={{ width: 70 }} /></label>
               <button form={formId} className="btn small secondary" type="submit">Guardar conteo</button>
               {lista.length > 0 && (
                 <span className="inline">
