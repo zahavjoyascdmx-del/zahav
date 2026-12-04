@@ -25,15 +25,24 @@ function camposVenta(fd: FormData) {
     piedra: str(fd, "piedra"),
     precio_total: num(fd, "precio_total"),
     costo: String(fd.get("costo") ?? "").trim() === "" ? null : num(fd, "costo"),
+    gramos: String(fd.get("gramos") ?? "").trim() === "" ? null : num(fd, "gramos"),
+    proveedor_oro: str(fd, "proveedor_oro"),
+    costo_piedra: String(fd.get("costo_piedra") ?? "").trim() === "" ? null : num(fd, "costo_piedra"),
     entrega_estimada: str(fd, "entrega_estimada"),
     notas: str(fd, "notas"),
   };
 }
 
+// Si la base todavía no tiene las columnas del desglose del costo (gramos, proveedor_oro, costo_piedra), se guarda sin ellas.
+const sinDesglose = ({ gramos: _g, proveedor_oro: _p, costo_piedra: _c, ...resto }: ReturnType<typeof camposVenta>) => resto;
+const faltaColumna = (e: { message: string } | null) => !!e && /gramos|proveedor_oro|costo_piedra/.test(e.message);
+
 export async function crearVentaDirecta(fd: FormData) {
   const supabase = await createClient();
-  const { data, error } = await supabase.from("direct_sales").insert(camposVenta(fd)).select("id").single();
-  if (error) throw new Error(error.message);
+  const campos = camposVenta(fd);
+  let { data, error } = await supabase.from("direct_sales").insert(campos).select("id").single();
+  if (faltaColumna(error)) ({ data, error } = await supabase.from("direct_sales").insert(sinDesglose(campos)).select("id").single());
+  if (error || !data) throw new Error(error?.message ?? "No se pudo guardar el pedido");
   const anticipo = num(fd, "pagado");
   if (anticipo > 0) {
     await supabase.from("direct_sale_payments").insert({ sale_id: data.id, monto: anticipo, metodo: str(fd, "metodo") ?? "transferencia", nota: "Anticipo" });
@@ -45,7 +54,9 @@ export async function crearVentaDirecta(fd: FormData) {
 export async function actualizarVenta(fd: FormData) {
   const id = Number(fd.get("id"));
   const supabase = await createClient();
-  const { error } = await supabase.from("direct_sales").update(camposVenta(fd)).eq("id", id);
+  const campos = camposVenta(fd);
+  let { error } = await supabase.from("direct_sales").update(campos).eq("id", id);
+  if (faltaColumna(error)) ({ error } = await supabase.from("direct_sales").update(sinDesglose(campos)).eq("id", id));
   if (error) throw new Error(error.message);
   revalidatePath(`/directas/${id}`);
   revalidatePath("/directas");

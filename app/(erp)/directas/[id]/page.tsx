@@ -3,8 +3,10 @@ import { notFound } from "next/navigation";
 import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { fechaCorta, mxn, todayCdmx } from "@/lib/format";
-import { CANALES, ESTADOS, METODOS, folio, folioRecibo, piezaTexto, whatsappUrl, type Pago, type Venta } from "@/lib/directas";
+import { CANALES, ESTADOS, METODOS, diasAtraso, folio, folioRecibo, piezaTexto, whatsappUrl, type Pago, type Venta } from "@/lib/directas";
 import { CopyLink } from "@/components/CopyLink";
+import { BotonConfirmar } from "@/components/BotonConfirmar";
+import { CostoSugerido, type PrecioOro, type ProdCosto } from "@/components/CostoSugerido";
 import { actualizarVenta, agregarPago, cambiarEstado, eliminarPago, eliminarVenta } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -13,10 +15,11 @@ export default async function VentaPage({ params, searchParams }: { params: Prom
   const { id } = await params;
   const { ok, error } = await searchParams;
   const supabase = await createClient();
-  const [venta, pagos, productos] = await Promise.all([
+  const [venta, pagos, productos, oro] = await Promise.all([
     supabase.from("direct_sales").select("*, products(name)").eq("id", Number(id)).maybeSingle(),
     supabase.from("direct_sale_payments").select("*").eq("sale_id", Number(id)).order("fecha").order("id"),
-    supabase.from("products").select("id,name").eq("active", true).order("sort_order"),
+    supabase.from("products").select("id,name,grams,cost_fixed,proveedor,kilates").eq("active", true).order("sort_order"),
+    supabase.from("gold_prices").select("mes,proveedor,kilates,precio"),
   ]);
   if (!venta.data) notFound();
   const v = venta.data as unknown as Venta;
@@ -24,6 +27,7 @@ export default async function VentaPage({ params, searchParams }: { params: Prom
   const saldo = Number(v.precio_total) - Number(v.pagado);
   const hoy = todayCdmx();
   const cerrado = ["entregada", "cancelada"].includes(v.estado);
+  const atraso = diasAtraso(v, hoy);
   const h = await headers();
   const origin = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host")}`;
   const linkPedido = `${origin}/compartir/pedido/${v.share_token}`;
@@ -48,6 +52,8 @@ export default async function VentaPage({ params, searchParams }: { params: Prom
       {ok === "pago" && <p className="notice" style={{ background: "var(--calm-bg)", color: "var(--calm)" }}>Pago registrado. Ya puedes descargar su recibo.</p>}
       {ok === "estado" && <p className="notice" style={{ background: "var(--calm-bg)", color: "var(--calm)" }}>Estado actualizado.</p>}
       {error === "monto" && <p className="error">Captura un monto mayor a cero.</p>}
+      {atraso > 0 && <p className="error">⚠ Este pedido va {atraso} días tarde: se prometió para el {fechaCorta(v.entrega_estimada)}. Si ya tiene nueva fecha, cámbiala abajo.</p>}
+      {v.costo == null && v.estado !== "cancelada" && <p className="notice">Este pedido no tiene costo, por eso no suma a la utilidad. <a href="#costo">Captura gramos, proveedor y piedra</a>: el costo se calcula solo.</p>}
 
       <div className="card" style={{ marginBottom: 14 }}>
         <div className="kpi-row">
@@ -95,7 +101,7 @@ export default async function VentaPage({ params, searchParams }: { params: Prom
                       <form action={eliminarPago}>
                         <input type="hidden" name="id" value={v.id} />
                         <input type="hidden" name="pago_id" value={p.id} />
-                        <button className="btn small secondary" type="submit" title="Eliminar pago">✕</button>
+                        <BotonConfirmar className="btn small secondary" mensaje={`¿Eliminar el pago de ${mxn(p.monto)} del ${fechaCorta(p.fecha)}? Su recibo deja de ser válido.`}>✕</BotonConfirmar>
                       </form>
                     </td>
                   </tr>
@@ -115,7 +121,7 @@ export default async function VentaPage({ params, searchParams }: { params: Prom
           )}
         </div>
 
-        <div className="card">
+        <div className="card" id="costo">
           <h2>Datos del pedido</h2>
           <form action={actualizarVenta} className="form-grid" style={{ gridTemplateColumns: "repeat(2, minmax(0,1fr))" }}>
             <input type="hidden" name="id" value={v.id} />
@@ -135,7 +141,11 @@ export default async function VentaPage({ params, searchParams }: { params: Prom
             <label>Color oro<select name="color" defaultValue={v.color ?? ""}><option value="">—</option><option>Amarillo</option><option>Blanco</option><option>Rosa</option></select></label>
             <label>Piedra<input name="piedra" defaultValue={v.piedra ?? ""} /></label>
             <label>Precio total<input name="precio_total" type="number" step="0.01" min="0" defaultValue={v.precio_total} required /></label>
-            <label>Costo de la pieza<input name="costo" type="number" step="0.01" min="0" defaultValue={v.costo ?? ""} placeholder="oro + piedra + hechura" /></label>
+            <CostoSugerido
+              precios={(oro.data ?? []) as PrecioOro[]}
+              productos={(productos.data ?? []) as ProdCosto[]}
+              inicial={{ gramos: v.gramos ?? null, proveedor_oro: v.proveedor_oro ?? null, costo_piedra: v.costo_piedra ?? null, costo: v.costo }}
+            />
             <label>Entrega estimada<input type="date" name="entrega_estimada" defaultValue={v.entrega_estimada ?? ""} /></label>
             <label className="wide">Notas<textarea name="notas" rows={3} defaultValue={v.notas ?? ""} /></label>
             <div style={{ gridColumn: "1 / -1", display: "flex", gap: 8 }}>
@@ -144,7 +154,10 @@ export default async function VentaPage({ params, searchParams }: { params: Prom
           </form>
           <form action={eliminarVenta} style={{ marginTop: 12 }}>
             <input type="hidden" name="id" value={v.id} />
-            <button className="btn small secondary" type="submit" style={{ color: "var(--alarm)" }}>Eliminar pedido</button>
+            <BotonConfirmar className="btn small secondary" style={{ color: "var(--alarm)" }}
+              mensaje={`¿Eliminar el pedido ${folio(v.id)} de ${v.cliente} (${mxn(v.precio_total)})${lista.length ? ` y sus ${lista.length} pagos` : ""}? No se puede deshacer. Si solo no se va a hacer, mejor márcalo como Cancelado.`}>
+              Eliminar pedido
+            </BotonConfirmar>
           </form>
         </div>
       </div>
