@@ -46,7 +46,7 @@ export default async function InsumosPage({ searchParams }: { searchParams: Prom
       </div>
 
       {ok && OK[ok] && <p className="notice" style={{ background: "var(--calm-bg)", color: "var(--calm)", marginBottom: 14 }}>{OK[ok]}</p>}
-      {error && <p className="error">Elige empaque y tipo, y captura una cantidad distinta de cero.</p>}
+      {error === "movimiento" && <p className="error">Elige empaque y tipo, y captura una cantidad distinta de cero.</p>}
       {pedir.length > 0 && <p className="notice" style={{ background: "var(--alarm-bg)", color: "var(--alarm)", marginBottom: 14 }}>Pedir más: {pedir.map((i) => `${i.nombre} (${num(i.existencia)})`).join(", ")}.</p>}
 
       <div className="card tight" style={{ marginBottom: 14 }}>

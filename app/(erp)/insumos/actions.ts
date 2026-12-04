@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { volverConError } from "@/lib/errores";
 import { todayCdmx } from "@/lib/format";
 
 const TIPOS = ["compra", "devolucion", "ajuste"];
@@ -22,7 +23,7 @@ export async function agregarMovimiento(fd: FormData) {
   const nota = String(fd.get("nota") ?? "").trim() || null;
   const supabase = await createClient();
   const { error } = await supabase.from("insumo_movimientos").insert({ fecha: fecha(fd.get("fecha")), insumo_id, tipo, cantidad, nota });
-  if (error) throw new Error(error.message);
+  if (error) volverConError("/insumos#movimientos", error);
   revalidatePath("/insumos");
   redirect(`/insumos?ok=${tipo}#movimientos`);
 }
@@ -44,7 +45,7 @@ export async function guardarConteo(fd: FormData) {
     const { error } = await supabase.from("insumos")
       .update({ conteo_inicial: Math.max(0, entero(v)), minimo: Math.max(0, entero(fd.get(`minimo__${id}`))), updated_at: now })
       .eq("id", id);
-    if (error) throw new Error(error.message);
+    if (error) volverConError("/insumos", error);
   }
   const pct = Math.min(100, Math.max(0, entero(fd.get("devolucion_pct"))));
   const directas = String(fd.get("empaque_directas") ?? "");
@@ -53,7 +54,7 @@ export async function guardarConteo(fd: FormData) {
     { key: "insumos_devolucion_pct", value: pct, updated_at: now },
     { key: "insumos_empaque_directas", value: directas, updated_at: now },
   ], { onConflict: "key" });
-  if (error) throw new Error(error.message);
+  if (error) volverConError("/insumos", error);
   revalidatePath("/insumos");
   redirect("/insumos?ok=conteo");
 }
@@ -69,7 +70,7 @@ export async function guardarEmpaques(fd: FormData) {
   }
   for (const [insumo, ids] of grupos) {
     const { error } = await supabase.from("products").update({ insumo_id: insumo || null }).in("id", ids);
-    if (error) throw new Error(error.message);
+    if (error) volverConError("/insumos#empaques", error);
   }
   revalidatePath("/insumos");
   redirect("/insumos?ok=empaques#empaques");

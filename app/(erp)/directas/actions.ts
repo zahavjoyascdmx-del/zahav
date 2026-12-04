@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { volverConError } from "@/lib/errores";
 
 const str = (fd: FormData, k: string) => {
   const v = String(fd.get(k) ?? "").trim();
@@ -33,7 +34,7 @@ function camposVenta(fd: FormData) {
 export async function crearVentaDirecta(fd: FormData) {
   const supabase = await createClient();
   const { data, error } = await supabase.from("direct_sales").insert(camposVenta(fd)).select("id").single();
-  if (error) throw new Error(error.message);
+  if (error) volverConError("/directas", error);
   const anticipo = num(fd, "pagado");
   if (anticipo > 0) {
     await supabase.from("direct_sale_payments").insert({ sale_id: data.id, monto: anticipo, metodo: str(fd, "metodo") ?? "transferencia", nota: "Anticipo" });
@@ -46,7 +47,7 @@ export async function actualizarVenta(fd: FormData) {
   const id = Number(fd.get("id"));
   const supabase = await createClient();
   const { error } = await supabase.from("direct_sales").update(camposVenta(fd)).eq("id", id);
-  if (error) throw new Error(error.message);
+  if (error) volverConError(`/directas/${id}`, error);
   revalidatePath(`/directas/${id}`);
   revalidatePath("/directas");
   redirect(`/directas/${id}?ok=guardado`);
@@ -60,7 +61,7 @@ export async function agregarPago(fd: FormData) {
   const { error } = await supabase.from("direct_sale_payments").insert({
     sale_id: id, monto, fecha: str(fd, "fecha") ?? undefined, metodo: str(fd, "metodo") ?? "transferencia", nota: str(fd, "nota"),
   });
-  if (error) throw new Error(error.message);
+  if (error) volverConError(`/directas/${id}`, error);
   revalidatePath(`/directas/${id}`);
   revalidatePath("/directas");
   redirect(`/directas/${id}?ok=pago`);
@@ -82,7 +83,7 @@ export async function cambiarEstado(fd: FormData) {
   if (!id || !estado) return;
   const supabase = await createClient();
   const { error } = await supabase.from("direct_sales").update({ estado }).eq("id", id);
-  if (error) throw new Error(error.message);
+  if (error) volverConError(`/directas/${id}`, error);
   revalidatePath(`/directas/${id}`);
   revalidatePath("/directas");
   redirect(`/directas/${id}?ok=estado`);

@@ -3,13 +3,14 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { volverConError } from "@/lib/errores";
 
 const revalidar = () => { for (const p of ["/bodega", "/pedido", "/reporte", "/productos", "/stock", "/ingresos-full"]) revalidatePath(p); };
 
 /** Guarda el stock en bodega de todas las tallas de un producto. Campos: casa__<variant_id>, amazon. */
 export async function guardarBodega(fd: FormData) {
   const productId = Number(fd.get("product_id"));
-  if (!productId) throw new Error("Producto inválido");
+  if (!productId) volverConError("/bodega", "Producto inválido");
   const filas: { variant_id: number; casa: number; updated_at: string }[] = [];
   for (const [k, v] of fd.entries()) {
     if (!k.startsWith("casa__")) continue;
@@ -20,12 +21,12 @@ export async function guardarBodega(fd: FormData) {
   const supabase = await createClient();
   if (filas.length) {
     const { error } = await supabase.from("stock_bodega").upsert(filas, { onConflict: "variant_id" });
-    if (error) throw new Error(error.message);
+    if (error) volverConError(`/bodega#p${productId}`, error);
   }
   if (fd.has("amazon")) {
     const amazon = Math.max(0, Math.round(Number(String(fd.get("amazon")).replace(/[^0-9]/g, "")) || 0));
     const { error } = await supabase.from("products").update({ stock_amazon: amazon }).eq("id", productId);
-    if (error) throw new Error(error.message);
+    if (error) volverConError(`/bodega#p${productId}`, error);
   }
   revalidar();
   redirect(`/bodega?ok=${productId}#p${productId}`);
@@ -37,12 +38,12 @@ export async function agregarTalla(fd: FormData) {
   const color = String(fd.get("color") ?? "").trim();
   const talla = String(fd.get("talla") ?? "").trim().replace(",", ".");
   const casa = Math.max(0, Math.round(Number(fd.get("casa")) || 0));
-  if (!productId) throw new Error("Producto inválido");
+  if (!productId) volverConError("/bodega", "Producto inválido");
   const supabase = await createClient();
   const { data, error } = await supabase.from("variants").upsert({ product_id: productId, color, talla }, { onConflict: "product_id,color,talla" }).select("id").single();
-  if (error) throw new Error(error.message);
+  if (error) volverConError(`/bodega#p${productId}`, error);
   const up = await supabase.from("stock_bodega").upsert({ variant_id: data.id, casa, updated_at: new Date().toISOString() }, { onConflict: "variant_id" });
-  if (up.error) throw new Error(up.error.message);
+  if (up.error) volverConError(`/bodega#p${productId}`, up.error);
   revalidar();
   redirect(`/bodega?ok=${productId}#p${productId}`);
 }
@@ -60,7 +61,7 @@ export async function registrarEntrada(fd: FormData) {
   if (!items.length) redirect(`/bodega?error=${encodeURIComponent("Escribe cuántas piezas entraron en cada talla")}#p${productId}`);
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("bodega_entrada", { p_items: items, p_nota: String(fd.get("nota") ?? "") });
-  if (error) throw new Error(error.message);
+  if (error) volverConError(`/bodega#p${productId}`, error);
   revalidar();
   redirect(`/bodega?ok=${productId}&entrada=${data}#p${productId}`);
 }
@@ -71,7 +72,7 @@ export async function ignorarLlegada(fd: FormData) {
   const ignorar = fd.get("ignorar") === "1";
   const supabase = await createClient();
   const { error } = await supabase.rpc("bodega_ignorar_llegada", { p_fecha: fecha, p_ignorar: ignorar });
-  if (error) throw new Error(error.message);
+  if (error) volverConError(`/ingresos-full?mes=${fecha.slice(0, 7)}#d${fecha}`, error);
   revalidar();
   redirect(`/ingresos-full?mes=${fecha.slice(0, 7)}#d${fecha}`);
 }
@@ -83,13 +84,13 @@ export async function revisarAlertaFull(fd: FormData) {
   const supabase = await createClient();
   if (fd.get("reabrir") === "1") {
     const { error } = await supabase.from("full_alertas_revisadas").delete().eq("fecha", fecha).eq("inventory_id", inventory_id);
-    if (error) throw new Error(error.message);
+    if (error) volverConError(`/ingresos-full?mes=${fecha.slice(0, 7)}#alertas`, error);
   } else {
     const { data: u } = await supabase.auth.getUser();
     const { error } = await supabase.from("full_alertas_revisadas").upsert({
       fecha, inventory_id, nota: String(fd.get("nota") ?? "").trim() || null, revisado_por: u.user?.email ?? null, revisado_at: new Date().toISOString(),
     });
-    if (error) throw new Error(error.message);
+    if (error) volverConError(`/ingresos-full?mes=${fecha.slice(0, 7)}#alertas`, error);
   }
   for (const p of ["/", "/bodega", "/ingresos-full"]) revalidatePath(p);
   redirect(`/ingresos-full?mes=${fecha.slice(0, 7)}#alertas`);
@@ -101,7 +102,7 @@ export async function guardarColecta(fd: FormData) {
   const colecta = String(fd.get("colecta") ?? "").replace(/[^0-9]/g, "") || null;
   const supabase = await createClient();
   const { error } = await supabase.from("full_llegadas").upsert({ fecha, colecta, updated_at: new Date().toISOString() });
-  if (error) throw new Error(error.message);
+  if (error) volverConError(`/ingresos-full?mes=${fecha.slice(0, 7)}#d${fecha}`, error);
   revalidatePath("/ingresos-full");
   redirect(`/ingresos-full?mes=${fecha.slice(0, 7)}#d${fecha}`);
 }
@@ -113,7 +114,7 @@ export async function ignorarEnvioFull(fd: FormData) {
   const ignorar = fd.get("ignorar") === "1";
   const supabase = await createClient();
   const { error } = await supabase.rpc("bodega_ignorar_envio", { p_fecha: fecha, p_inventory_id: inventory_id, p_ignorar: ignorar });
-  if (error) throw new Error(error.message);
+  if (error) volverConError("/bodega/envios-full", error);
   revalidar();
   redirect(`/bodega/envios-full`);
 }
@@ -121,8 +122,9 @@ export async function ignorarEnvioFull(fd: FormData) {
 /** Fuerza la sincronización de stock Full + operaciones + descuento de bodega. */
 export async function aplicarEnviosFull() {
   const supabase = await createClient();
-  await supabase.rpc("run_sync", { p_kind: "stock" });
-  await supabase.rpc("bodega_aplicar_envios_full");
+  await supabase.rpc("run_sync", { p_kind: "stock" }); // si Mercado Libre falla, igual se aplica lo que ya hay
+  const b = await supabase.rpc("bodega_aplicar_envios_full");
+  if (b.error) volverConError("/ingresos-full", b.error);
   revalidar();
   redirect(`/ingresos-full`);
 }
@@ -136,7 +138,7 @@ export async function importarInbound(fd: FormData) {
   try {
     csv = parseInboundCsv(await file.text());
   } catch (e) {
-    redirect(`/bodega/envios-full?error=${encodeURIComponent(String((e as Error).message))}`);
+    volverConError("/bodega/envios-full", e);
   }
   const descontar = fd.get("descontar") === "on";
   const supabase = await createClient();
@@ -145,7 +147,7 @@ export async function importarInbound(fd: FormData) {
     p_rows: csv.rows,
     p_descontar: descontar,
   });
-  if (error) redirect(`/bodega/envios-full?error=${encodeURIComponent(error.message)}`);
+  if (error) volverConError("/bodega/envios-full", error);
   revalidar();
   const r = data as { inbound_id: string; descontado: boolean; piezas_descontadas: number; ya_estaba: boolean; sin_mapear: number };
   redirect(`/bodega/envios-full?ok=${encodeURIComponent(`Colecta ${r.inbound_id}: ${r.ya_estaba ? "ya estaba descontada, solo se actualizó el detalle" : r.descontado ? `${r.piezas_descontadas} piezas descontadas de bodega` : "registrada sin descontar"}${r.sin_mapear ? ` · ${r.sin_mapear} tallas sin mapear` : ""}`)}#inbounds`);
@@ -155,7 +157,7 @@ export async function deshacerInbound(fd: FormData) {
   const id = String(fd.get("inbound_id") ?? "");
   const supabase = await createClient();
   const { error } = await supabase.rpc("bodega_deshacer_inbound", { p_inbound_id: id });
-  if (error) redirect(`/bodega/envios-full?error=${encodeURIComponent(error.message)}`);
+  if (error) volverConError("/bodega/envios-full", error);
   revalidar();
   redirect(`/bodega/envios-full?ok=${encodeURIComponent(`Colecta ${id}: piezas devueltas a bodega`)}#inbounds`);
 }

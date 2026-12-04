@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { AlertasFull } from "@/components/AlertasFull";
+import { AlertaCompras } from "@/components/AlertaCompras";
 import { addDays, fechaCorta, mxn, num, todayCdmx } from "@/lib/format";
 import { ordenSeccion } from "@/lib/reporte";
 import { agregarTalla, guardarBodega, registrarEntrada } from "./actions";
@@ -14,7 +15,7 @@ type Oro = { proveedor: string; kilates: string; precio: number };
 const tallaNum = (t: string) => { const n = parseFloat(t.replace(/[^0-9.]/g, "")); return Number.isFinite(n) ? n : 999; };
 
 export default async function BodegaPage({ searchParams }: { searchParams: Promise<{ ok?: string; q?: string; entrada?: string; error?: string }> }) {
-  const { ok, q, entrada, error } = await searchParams;
+  const { ok, q, entrada } = await searchParams;
   const hoy = todayCdmx();
   const desde = addDays(hoy, -89);
   const supabase = await createClient();
@@ -61,9 +62,9 @@ export default async function BodegaPage({ searchParams }: { searchParams: Promi
           {q && <Link href="/bodega" className="chip">Ver todos</Link>}
         </form>
       </div>
+      <AlertaCompras />
       <AlertasFull />
       {ok && <p className="notice" style={{ background: "var(--calm-bg)", color: "var(--calm)", marginBottom: 14 }}>{entrada ? `Entrada registrada: ${entrada} piezas sumadas a la bodega.` : "Stock guardado."}</p>}
-      {error && <p className="error" style={{ marginBottom: 14 }}>{error}</p>}
 
       <div className="card" style={{ marginBottom: 14 }}>
         <div className="kpi-row">

@@ -9,7 +9,7 @@ type Inbound = { inbound_id: string; estado: string | null; fecha_recepcion: str
 type InboundItem = { inbound_id: string; inventory_id: string; variant_id: number | null; sku: string | null; variante: string | null; declaradas: number; procesadas: number; aptas: number; no_aptas: number; descontado: number; variants: { color: string; talla: string; products: { name: string } | null } | null };
 
 export default async function EnviosFullPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
-  const { ok, error } = await searchParams;
+  const { ok } = await searchParams;
   const supabase = await createClient();
   const [inb, items] = await Promise.all([
     supabase.from("bodega_inbounds").select("*").order("fecha_recepcion", { ascending: false, nullsFirst: false }).limit(40),
@@ -30,7 +30,6 @@ export default async function EnviosFullPage({ searchParams }: { searchParams: P
         <div className="chips"><a className="chip" href="/bodega/envios-full/excel">Excel de envíos detectados</a></div>
       </div>
       {ok && <p className="notice" style={{ background: "var(--calm-bg)", color: "var(--calm)", marginBottom: 14 }}>{ok}</p>}
-      {error && <p className="error" style={{ marginBottom: 14 }}>{error}</p>}
 
       <div className="card" style={{ marginBottom: 14 }}>
         <h2>Subir detalle de colecta (CSV de Mercado Libre)</h2>

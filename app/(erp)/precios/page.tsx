@@ -24,7 +24,7 @@ const DIAS = [30, 60, 90];
 const COLORES = ["Amarillo", "Blanco", "Rosa", "Rojo", "Verde", "Azul"];
 
 export default async function PreciosPage({ searchParams }: { searchParams: Promise<{ dias?: string; ok?: string; error?: string }> }) {
-  const { dias: diasParam, ok, error: errorParam } = await searchParams;
+  const { dias: diasParam, ok } = await searchParams;
   const dias = DIAS.includes(Number(diasParam)) ? Number(diasParam) : 60;
   const supabase = await createClient();
   const [res, cfg, reglasRes, prods, sugRes] = await Promise.all([
@@ -75,7 +75,6 @@ export default async function PreciosPage({ searchParams }: { searchParams: Prom
         </div>
       </div>
       {ok && <div className="flash ok">Guardado.</div>}
-      {errorParam && <div className="flash error">{errorParam}</div>}
       <div className="chips" style={{ marginBottom: 12 }}>
         {DIAS.map((d) => <Link key={d} href={`/precios?dias=${d}`} className={`chip ${d === dias ? "active" : ""}`}>últimos {d} días</Link>)}
       </div>

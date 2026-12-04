@@ -1,8 +1,9 @@
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { signOut } from "@/app/login/actions";
 import { Nav } from "@/components/Nav";
 import { Logo } from "@/components/Logo";
+import { AvisoError } from "@/components/AvisoError";
 
 export default async function ErpLayout({ children }: { children: ReactNode }) {
   const supabase = await createClient();
@@ -25,7 +26,7 @@ export default async function ErpLayout({ children }: { children: ReactNode }) {
           </div>
           <nav className="topnav"><Nav /></nav>
         </header>
-        <main className="main">{children}</main>
+        <main className="main"><Suspense fallback={null}><AvisoError /></Suspense>{children}</main>
       </div>
     </div>
   );

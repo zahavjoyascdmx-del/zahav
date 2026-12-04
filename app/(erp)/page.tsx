@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { AlertasFull } from "@/components/AlertasFull";
+import { AlertaCompras } from "@/components/AlertaCompras";
 import { AlertaLiquidacion } from "@/components/AlertaLiquidacion";
 import { AlertaPublicidad } from "@/components/AlertaPublicidad";
 import { AlertaTallasPublicidad } from "@/components/AlertaTallasPublicidad";
@@ -35,6 +36,7 @@ export default async function Home() {
 
   return (
     <>
+      <AlertaCompras />
       <AlertasFull />
       <AlertaLiquidacion />
       <AlertaPublicidad />

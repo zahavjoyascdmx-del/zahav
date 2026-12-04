@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { volverConError } from "@/lib/errores";
 
 export async function guardarNegocio(fd: FormData) {
   const v = (k: string) => String(fd.get(k) ?? "").trim();
@@ -26,7 +27,7 @@ export async function guardarNegocio(fd: FormData) {
     { key: "liquidacion_dias", value: { valor: n("liquidacion_dias") || 60 }, updated_at: now },
     { key: "liquidacion_pct", value: { valor: n("liquidacion_pct") || 10 }, updated_at: now },
   ]);
-  if (error) throw new Error(error.message);
+  if (error) volverConError("/config", error);
   revalidatePath("/config");
   revalidatePath("/reporte");
   revalidatePath("/pedido");

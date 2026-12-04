@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { dec1, mxn, num, pct, todayCdmx } from "@/lib/format";
 import { BISUTERIA, calcularFila, esBisuteria, listaMeses, mesAnterior, mesSiguiente, nombreMes, ordenSeccion, tituloSeccion, totales, type FilaCalculada, type FilaReporte } from "@/lib/reporte";
 import { agregarGasto, borrarGasto, guardarOro } from "./actions";
+import { precioOroSugerido, type Movimiento } from "@/lib/gastos";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +21,7 @@ export default async function ReportePage({ searchParams }: { searchParams: Prom
   const mes = meses.some((m) => m.mes === mesParam) ? (mesParam as string) : meses[0].mes;
   const anterior = mesAnterior(mes);
   const supabase = await createClient();
-  const [rep, oro, cfg, porMes, pub, cargos, gastosRes, directasRes] = await Promise.all([
+  const [rep, oro, cfg, porMes, pub, cargos, gastosRes, directasRes, comprasRes] = await Promise.all([
     supabase.rpc("reporte_mensual", { p_mes: mes }),
     supabase.from("gold_prices").select("mes,proveedor,kilates,precio").in("mes", [mes, anterior]),
     supabase.from("settings").select("key,value").in("key", ["gastos_fijos"]),
@@ -29,6 +30,7 @@ export default async function ReportePage({ searchParams }: { searchParams: Prom
     supabase.rpc("cargos_ml_mes", { p_mes: mes }),
     supabase.from("gastos_mensuales").select("*").eq("mes", mes).order("id"),
     supabase.from("direct_sales").select("id,fecha,canal,cliente,precio_total,pagado,costo,estado,product_id,descripcion,products(name)").neq("estado", "cancelada").gte("fecha", mes).lt("fecha", mesSiguiente(mes)).order("fecha"),
+    supabase.from("proveedor_movimientos").select("*, proveedores(nombre)").eq("tipo", "compra").gte("fecha", mes).lt("fecha", mesSiguiente(mes)).order("fecha"),
   ]);
   if (rep.error) throw new Error(rep.error.message);
 
@@ -78,6 +80,10 @@ export default async function ReportePage({ searchParams }: { searchParams: Prom
     .sort((a, b) => ordenSeccion(a.proveedor, a.kilates) - ordenSeccion(b.proveedor, b.kilates));
   const precioDe = (m: string, p: string, k: string) => precios.find((x) => x.mes === m && x.proveedor === p && x.kilates === k)?.precio;
   const faltanPrecios = combos.filter((c) => precioDe(mes, c.proveedor, c.kilates) == null);
+  // Precio sugerido = promedio de las compras del mes (monto ÷ gramos). Solo se guarda si el dueño aprieta "Usar este precio".
+  const comprasMes = ((comprasRes.data ?? []) as (Movimiento & { proveedores: { nombre: string } | null })[]).map((m) => ({ ...m, proveedor: m.proveedores?.nombre ?? "" }));
+  const proveedoresOro = new Set(filas.filter((f) => f.kilates).map((f) => f.proveedor));
+  const oroSug = precioOroSugerido(comprasMes, mes, mesSiguiente(mes), proveedoresOro);
 
   // Secciones como en el Excel
   const secciones = new Map<string, FilaCalculada[]>();
@@ -135,6 +141,34 @@ export default async function ReportePage({ searchParams }: { searchParams: Prom
               <span className="muted">Los proveedores se asignan por producto en <Link href="/productos">Catálogo</Link>.</span>
             </div>
           </form>
+          <div style={{ marginTop: 14, borderTop: "1px solid var(--line)", paddingTop: 10 }}>
+            <b>Sugerido con las compras del mes</b> <span className="muted">· monto ÷ gramos de lo que compraste a cada proveedor en {nombreMes(mes).toLowerCase()}</span>
+            {oroSug.sugeridos.length === 0 && <p className="muted" style={{ margin: "6px 0" }}>Todavía no hay compras de oro con gramos y kilataje en este mes.</p>}
+            {oroSug.sugeridos.map((sg) => {
+              const actual = precioDe(mes, sg.proveedor, sg.kilates);
+              const precio = Math.round(sg.precio * 100) / 100;
+              return (
+                <form key={`${sg.proveedor}__${sg.kilates}`} action={guardarOro} style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", padding: "6px 0" }}>
+                  <input type="hidden" name="mes" value={mes} />
+                  <input type="hidden" name={`oro__${sg.proveedor}__${sg.kilates}`} value={precio} />
+                  <span style={{ flex: "1 1 220px" }}>
+                    {sg.proveedor} · {sg.kilates}: <b>{mxn(precio)}/g</b>
+                    <span className="muted"> · {sg.compras === 1 ? "1 compra" : `${sg.compras} compras`}, {num(sg.gramos)} g, {mxn(sg.monto)}{actual != null ? ` · capturado ${num(actual)}` : ""}</span>
+                  </span>
+                  {actual != null && Math.abs(Number(actual) - precio) < 0.01
+                    ? <span className="tag ok">Ya es el precio del mes</span>
+                    : <button className="btn small" type="submit">Usar este precio</button>}
+                </form>
+              );
+            })}
+            {oroSug.sinDatos.length > 0 && (
+              <p className="notice" style={{ marginTop: 6 }}>
+                {oroSug.sinDatos.length === 1 ? "Hay 1 compra" : `Hay ${oroSug.sinDatos.length} compras`} de oro de este mes sin gramos o sin kilataje, y no entran en el promedio:{" "}
+                {oroSug.sinDatos.map((m, i) => <span key={m.id}>{i > 0 && ", "}<Link href={`/gastos/proveedor/${m.proveedor_id}`} style={{ textDecoration: "underline" }}>{m.proveedor} {mxn(m.monto)}</Link></span>)}.
+                Complétalas en su proveedor (“Completar datos”).
+              </p>
+            )}
+          </div>
         </div>
         <div className="card">
           <h2>Resultado del mes</h2>
@@ -263,7 +297,7 @@ export default async function ReportePage({ searchParams }: { searchParams: Prom
       )}
 
       <div id="gastos" className="card" style={{ marginBottom: 14 }}>
-        <h2>Otros gastos de {nombreMes(mes)} <span className="muted">· lo que no viene de Mercado Libre: cajas, sueldos, envíos, comisiones bancarias… Se restan en la utilidad final. Captura detallada por categoría en <Link href={`/gastos?mes=${mes}`} style={{ textDecoration: "underline" }}>Gastos y proveedores</Link>.</span></h2>
+        <h2>Otros gastos de {nombreMes(mes)} <span className="muted">· lo que no viene de Mercado Libre: cajas, sueldos, envíos, comisiones bancarias… Se restan en la utilidad final. Captura detallada por categoría en <Link href={`/gastos?vista=gastos&mes=${mes}`} style={{ textDecoration: "underline" }}>Gastos y proveedores</Link>.</span></h2>
         {gastos.length > 0 && (
           <div className="tbl-wrap" style={{ marginBottom: 10 }}>
             <table className="compact">
