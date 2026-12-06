@@ -187,8 +187,9 @@ const entero = (v: FormDataEntryValue | null) => Math.max(0, Math.round(Number(S
  * ni perder lo escrito. Si mientras contabas se mandaron piezas de esas tallas a Full, pregunta antes de guardar.
  */
 export async function guardarProductoBodega(_prev: EstadoBodega, fd: FormData): Promise<EstadoBodega> {
-  const { mensajeError, MENSAJE_SESION } = await import("@/lib/errores");
+  const { mensajeError, MENSAJE_SESION, anotarError } = await import("@/lib/errores");
   const fallo = (e: unknown): EstadoBodega => {
+    anotarError("/bodega", e);
     const msg = mensajeError(e);
     return { error: msg, sesion: msg === MENSAJE_SESION };
   };
@@ -248,7 +249,7 @@ export async function guardarProductoBodega(_prev: EstadoBodega, fd: FormData): 
 
 /** Agrega una talla/color nueva a un producto (no crea nada si los dos campos están vacíos). */
 export async function agregarTallaEstado(_prev: EstadoBodega, fd: FormData): Promise<EstadoBodega> {
-  const { mensajeError, MENSAJE_SESION } = await import("@/lib/errores");
+  const { mensajeError, MENSAJE_SESION, anotarError } = await import("@/lib/errores");
   const productId = Number(fd.get("product_id"));
   const color = String(fd.get("color") ?? "").trim();
   const talla = String(fd.get("talla") ?? "").trim().replace(",", ".");
@@ -258,7 +259,7 @@ export async function agregarTallaEstado(_prev: EstadoBodega, fd: FormData): Pro
   const { data: ya } = await supabase.from("variants").select("id").eq("product_id", productId).eq("color", color).eq("talla", talla).maybeSingle();
   if (ya) return { error: "Esa talla ya existe en este producto." };
   const { error } = await supabase.from("variants").insert({ product_id: productId, color, talla });
-  if (error) { const m = mensajeError(error); return { error: m, sesion: m === MENSAJE_SESION }; }
+  if (error) { anotarError("/bodega (agregar talla)", error); const m = mensajeError(error); return { error: m, sesion: m === MENSAJE_SESION }; }
   revalidar();
   revalidatePath("/gastos", "layout");
   return { ok: `Talla ${[color, talla].filter(Boolean).join(" ")} agregada.`, n: Date.now() };

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AvisoOro } from "@/components/AvisoOro";
 import { VerColumnas } from "@/components/VerColumnas";
 import { Confirmar } from "@/components/Confirmar";
 import { createClient } from "@/lib/supabase/server";
@@ -125,6 +126,7 @@ export default async function ReportePage({ searchParams }: { searchParams: Prom
 
       {ok && <p className="notice" style={{ background: "var(--calm-bg)", color: "var(--calm)", marginBottom: 14 }}>Precios del oro guardados. El reporte ya está recalculado.</p>}
 
+      <AvisoOro mes={mes} />
       <div className="grid grid-2" style={{ marginBottom: 14 }}>
         <div className={`card ${faltanPrecios.length ? "pendiente" : ""}`}>
           <h2>Precio del oro · {nombreMes(mes)} <span className="muted">$ por gramo, según lo que te cobra cada proveedor</span></h2>
@@ -193,7 +195,7 @@ export default async function ReportePage({ searchParams }: { searchParams: Prom
             <div className="kpi"><div className="label">Otros cargos ML</div><div className="value">{mxn(Number(u?.otros_cargos ?? otrosCargos) + Number(u?.cargos_canceladas ?? 0))}</div><div className="sub">{listaCargos.length ? "almacenamiento Full, retiros, eShop, devoluciones…" : "sin datos de facturación para este mes"}</div></div>
             <div className="kpi"><div className="label">Gastos fijos</div><div className="value">{mxn(totalFijos + totalGastosManuales)}</div><div className="sub">{[...Object.entries(fijos).filter(([, v]) => v > 0).map(([k, v]) => `${k} ${mxn(v)}`), ...(totalGastosManuales > 0 ? [`otros ${mxn(totalGastosManuales)}`] : [])].join(" · ") || "configúralos en Configuración"}</div></div>
             {directas.length > 0 && <div className="kpi"><div className="label">Ventas directas</div><div className="value">{mxn(dirUtilidad)}</div><div className="sub">utilidad de {num(dirConCosto.length)} de {num(directas.length)} pedidos fuera de ML · venta {mxn(dirVenta)} · cobrado {mxn(dirCobrado)}{dirSinCosto ? ` · ${dirSinCosto} sin costo capturado: no suman utilidad` : ""}</div></div>}
-            <div className="kpi"><div className="label">Utilidad final</div><div className={`value ${utilidadFinal < 0 ? "zero" : ""}`}>{mxn(utilidadFinal)}</div><div className="sub">neta − otros cargos ML − gastos fijos y del mes + directas · mismo número que Cierre y Resumen anual</div></div>
+            <div className="kpi"><div className="label">Utilidad final</div><div className={`value ${utilidadFinal < 0 ? "zero" : ""}`}>{mxn(utilidadFinal)}</div><div className="sub">{(u as { definitivo?: boolean } | null)?.definitivo ? "cierre DEFINITIVO: ya no cambia · " : ""}neta − otros cargos ML − gastos fijos y del mes + directas · mismo número que Cierre y Resumen anual</div></div>
             <div className="kpi"><div className="label">Inventario a costo</div><div className="value">{mxn(t.valor_stock)}</div><div className="sub">{num(t.stock_total)} piezas en Full, tránsito, bodega y Amazon</div></div>
           </div>
           {u && (

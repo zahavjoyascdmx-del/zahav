@@ -2,6 +2,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { Suspense } from "react";
 import { PendientesCargando, PendientesHoy } from "@/components/PendientesHoy";
+import { PreguntasCargando, PreguntasDelDia } from "@/components/PreguntasDelDia";
 import { Kpi } from "@/components/Kpi";
 import { Deudas, type DeudaDetalle } from "@/components/Deudas";
 import { DatosAlDia } from "@/components/DatosAlDia";
@@ -39,6 +40,7 @@ export default async function Home() {
 
   return (
     <>
+      <Suspense fallback={<PreguntasCargando />}><PreguntasDelDia /></Suspense>
       <Suspense fallback={<PendientesCargando />}><PendientesHoy /></Suspense>
       <AlertaInsumos />
       <div className="page-head">

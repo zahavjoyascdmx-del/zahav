@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AvisoOro } from "@/components/AvisoOro";
 import { createClient } from "@/lib/supabase/server";
 import { mxn, num } from "@/lib/format";
 import { ORDEN_PROVEEDOR, ordenSeccion } from "@/lib/reporte";
@@ -32,6 +33,7 @@ export default async function ProductosPage({ searchParams }: { searchParams: Pr
 
   return (
     <>
+      <AvisoOro />
       <div className="page-head">
         <div>
           <h1>Catálogo</h1>

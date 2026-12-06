@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect } from "react";
+import { anotarErrorPantalla } from "@/app/acciones/errores";
 
 /** Pantalla amigable cuando algo falla al cargar o guardar. "Volver a intentar" recarga la página completa
  *  (sirve también cuando la app se actualizó mientras la tenías abierta). */
 export default function ErrorErp({ error }: { error: Error & { digest?: string }; reset: () => void }) {
   useEffect(() => {
     console.error(error);
+    void anotarErrorPantalla("pantalla", window.location.pathname, error?.message ?? "", error?.digest).catch(() => {});
   }, [error]);
   return (
     <div className="card" style={{ maxWidth: 560, margin: "40px auto", textAlign: "center" }}>

@@ -378,8 +378,8 @@ export async function borrarMovimiento(fd: FormData) {
 export type EstadoLlegada = { ok?: string; error?: string; sesion?: boolean; n?: number };
 
 export async function registrarLlegadaEstado(_prev: EstadoLlegada, fd: FormData): Promise<EstadoLlegada> {
-  const { mensajeError, MENSAJE_SESION } = await import("@/lib/errores");
-  const fallo = (e: unknown): EstadoLlegada => { const m = mensajeError(e); return { error: m, sesion: m === MENSAJE_SESION }; };
+  const { mensajeError, MENSAJE_SESION, anotarError } = await import("@/lib/errores");
+  const fallo = (e: unknown): EstadoLlegada => { anotarError(`/gastos/compra/${Number(fd.get("compra_id"))}`, e); const m = mensajeError(e); return { error: m, sesion: m === MENSAJE_SESION }; };
   const id = Number(fd.get("compra_id"));
   const items: { variant_id: number; qty: number }[] = [];
   for (const [k, v] of fd.entries()) {

@@ -13,11 +13,14 @@ export default async function VentasPage({ searchParams }: { searchParams: Promi
   const hoy = todayCdmx();
   const desde = addDays(hoy, -(dias - 1));
   const supabase = await createClient();
-  const [prods, porDia, resumen] = await Promise.all([
+  const [prods, porDia, resumen, ultNoReventa] = await Promise.all([
     supabase.rpc("ventas_por_producto", { p_desde: desde, p_hasta: hoy }),
     supabase.rpc("ventas_por_dia", { p_desde: desde, p_hasta: hoy }),
     supabase.rpc("ventas_resumen", { p_desde: desde, p_hasta: hoy }),
+    // Última venta que NO fue reventa: desde el día siguiente todo es reventa (sin comisión)
+    supabase.from("v_ordenes").select("fecha").eq("status", "paid").neq("modo", "reventa").order("fecha", { ascending: false }).limit(1).maybeSingle(),
   ]);
+  const desdeReventa = ultNoReventa.data?.fecha ? addDays(String(ultNoReventa.data.fecha), 1) : null;
   const r = resumen.data?.[0] ?? { ordenes: 0, piezas: 0, venta: 0, comision: 0, envio: 0, canceladas: 0, ret_iva: 0, ret_isr: 0, cupon: 0, neto_recibido: 0, con_pago: 0, reventa_ordenes: 0, reventa_piezas: 0, reventa_venta: 0, estimadas: 0, devueltas: 0, devueltas_monto: 0, en_disputa: 0, disputa_monto: 0 };
   const totalVenta = Number(r.venta) || 1;
 
@@ -40,7 +43,7 @@ export default async function VentasPage({ searchParams }: { searchParams: Promi
           <div className="kpi"><div className="label">Venta</div><div className="value">{mxn(r.venta)}</div></div>
           <div className="kpi"><div className="label">Piezas</div><div className="value">{num(r.piezas)}</div></div>
           <div className="kpi"><div className="label">Órdenes</div><div className="value">{num(r.ordenes)}</div></div>
-          <div className="kpi"><div className="label">Comisión ML</div><div className="value">{mxn(r.comision)}</div></div>
+          <div className="kpi"><div className="label">Comisión ML</div><div className="value">{mxn(r.comision)}</div>{desdeReventa && desdeReventa <= hoy && Number(r.reventa_ordenes) > 0 ? <div className="sub">desde el {fechaCorta(desdeReventa)} el 100% de tus ventas es reventa: ML no cobra comisión ni retiene impuestos en reventa, por eso sale $0</div> : null}</div>
           <div className="kpi"><div className="label">Envíos</div><div className="value">{mxn(r.envio)}</div></div>
           <div className="kpi"><div className="label">Retención IVA</div><div className="value">{mxn(r.ret_iva)}</div></div>
           <div className="kpi"><div className="label">Retención ISR</div><div className="value">{mxn(r.ret_isr)}</div></div>

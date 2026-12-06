@@ -1,7 +1,13 @@
 "use client";
 
+import { useEffect } from "react";
+import { anotarErrorPantalla } from "@/app/acciones/errores";
+
 /** Error grave (falla incluso el marco de la app). */
 export default function GlobalError({ error }: { error: Error & { digest?: string }; reset: () => void }) {
+  useEffect(() => {
+    void anotarErrorPantalla("global", window.location.pathname, error?.message ?? "", error?.digest).catch(() => {});
+  }, [error]);
   return (
     <html lang="es">
       <body style={{ fontFamily: "system-ui, sans-serif", background: "#f4f6f4", margin: 0 }}>

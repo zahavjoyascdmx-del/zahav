@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { diasDeVenta, motivoLiquidar, type SugeridaLiq } from "@/lib/liquidacion";
 import { createClient } from "@/lib/supabase/server";
 import { addDays, fechaCorta, mxn, num, todayCdmx } from "@/lib/format";
 import { estadoCuenta, type Movimiento } from "@/lib/gastos";
@@ -110,8 +111,15 @@ export async function PendientesHoy() {
   }
   const tallas = (tallasRes.data ?? []) as { title: string; gasto_7d: number }[];
   if (tallas.length) items.push({ key: "tallas", urgente: false, texto: `${num(tallas.length)} ${tallas.length === 1 ? "publicación con publicidad tiene" : "publicaciones con publicidad tienen"} agotadas las tallas que más venden`, detalle: tallas.slice(0, 2).map((t) => t.title).join(", "), href: "/stock#tallas-publicidad", accion: "Revisar" });
-  const liq = ((liqRes.data ?? []) as { alerta: boolean; producto: string; color: string; valor_costo: number; dias: number }[]).filter((f) => f.alerta);
-  if (liq.length) items.push({ key: "liq", urgente: false, texto: `${num(liq.length)} ${liq.length === 1 ? "producto se vende" : "productos se venden"} muy lento (${mxn(liq.reduce((a, f) => a + Number(f.valor_costo ?? 0), 0))} a costo detenidos)`, detalle: `en ${liq[0].dias} días · considera liquidación: ${liq.slice(0, 3).map((f) => f.producto + (f.color ? ` ${f.color}` : "")).join(", ")}`, href: "/precios#liquidacion-sugerida", accion: "Revisar" });
+  // Liquidación: vende muy lento o tiene mucho dinero parado con muchos días de venta. Lo más caro primero.
+  const liq = ((liqRes.data ?? []) as (SugeridaLiq & { producto: string; color: string })[])
+    .filter((f) => motivoLiquidar(f, hoy)).sort((a, b) => Number(b.valor_costo) - Number(a.valor_costo));
+  if (liq.length) items.push({
+    key: "liq", urgente: false,
+    texto: `${mxn(liq.reduce((a, f) => a + Number(f.valor_costo ?? 0), 0))} a costo parados en ${num(liq.length)} ${liq.length === 1 ? "producto que se vende" : "productos que se venden"} muy lento`,
+    detalle: liq.slice(0, 3).map((f) => `${f.producto}${f.color ? ` ${f.color}` : ""}: ${mxn(f.valor_costo)}, ${Number.isFinite(diasDeVenta(f)) ? `${num(Math.round(diasDeVenta(f)))} días de venta` : "sin ventas"}`).join(" · ") + " · considera liquidación",
+    href: "/precios#liquidacion-sugerida", accion: "Revisar",
+  });
 
   // 8) Gastos de cada mes por confirmar
   const pc = (porConfirmar ?? []) as { monto: number }[];

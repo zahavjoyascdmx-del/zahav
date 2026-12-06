@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { Logo } from "@/components/Logo";
 import type { Negocio } from "@/lib/directas";
 import { borrarMovPrestamo, borrarPrestamo, crearPrestamo, guardarNegocio, movimientoPrestamo } from "./actions";
-import { fechaCorta, mxn, todayCdmx } from "@/lib/format";
+import { fechaCorta, fechaHora, mxn, todayCdmx } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -15,10 +15,12 @@ export default async function ConfigPage({ searchParams }: { searchParams: Promi
   const { ok, error } = await searchParams;
   const supabase = await createClient();
   const hoy = todayCdmx();
-  const [prestRes, movPrestRes] = await Promise.all([
+  const [prestRes, movPrestRes, erroresRes] = await Promise.all([
     supabase.from("prestamos").select("id,acreedor,nota,activo").order("id"),
     supabase.from("prestamo_movimientos").select("id,prestamo_id,fecha,tipo,monto,nota").order("fecha").order("id"),
+    supabase.from("app_errores").select("id,created_at,origen,pagina,mensaje,digest,dispositivo").order("created_at", { ascending: false }).limit(30),
   ]);
+  const errores = (erroresRes.data ?? []) as { id: number; created_at: string; origen: string; pagina: string | null; mensaje: string | null; digest: string | null; dispositivo: string | null }[];
   const prestamos = (prestRes.data ?? []) as Prestamo[];
   const movsPrest = (movPrestRes.data ?? []) as MovPrestamo[];
   const saldoPrest = (id: number) => movsPrest.filter((m) => m.prestamo_id === id).reduce((a, m) => a + (m.tipo === "prestamo" ? 1 : -1) * Number(m.monto), 0);
@@ -132,6 +134,18 @@ export default async function ConfigPage({ searchParams }: { searchParams: Promi
           </form>
         </details>
       </div>
+      <details id="errores" className="card acc" style={{ marginTop: 14 }}>
+        <summary><span className="acc-title"><b>Errores de la app</b><span className="muted">lo que vio quien usaba la app cuando algo falló · se guardan 90 días · {errores.length ? `último: ${fechaHora(errores[0].created_at)}` : "ninguno"}</span></span></summary>
+        <div style={{ padding: "0 4px 12px" }}>
+          {errores.length === 0 && <p className="muted">Sin errores registrados.</p>}
+          {errores.map((e) => (
+            <div key={e.id} style={{ padding: "6px 0", borderTop: "1px solid var(--line)" }}>
+              <div><b>{fechaHora(e.created_at)}</b> <span className="muted">· {e.origen === "accion" ? "al guardar" : "pantalla de error"} · {e.pagina ?? ""}{e.dispositivo ? ` · ${e.dispositivo}` : ""}</span></div>
+              <div className="muted" style={{ fontSize: 13, wordBreak: "break-word" }}>{e.mensaje ?? ""}{e.digest ? ` (código ${e.digest})` : ""}</div>
+            </div>
+          ))}
+        </div>
+      </details>
       <div className="card" style={{ marginTop: 14 }}>
         <h2>Logo en los documentos</h2>
         <div style={{ background: "#fff", padding: 20, border: "1px solid var(--line)", borderRadius: 10, display: "inline-block" }}>

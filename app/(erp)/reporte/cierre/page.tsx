@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
-import { mxn, num, todayCdmx } from "@/lib/format";
+import { fechaCorta, mxn, num, todayCdmx } from "@/lib/format";
 import { Deudas, type DeudaDetalle } from "@/components/Deudas";
 import { ComoSaleUtilidad, type Utilidad as UtilidadBase } from "@/components/ComoSaleUtilidad";
 import { listaMeses, mesAnterior, mesSiguiente, nombreMes } from "@/lib/reporte";
@@ -32,10 +32,24 @@ export default async function CierreMesPage({ searchParams }: { searchParams: Pr
   const meses = listaMeses(todayCdmx(), 13);
   const mes = meses.some((m) => m.mes === mesParam) ? (mesParam as string) : meses[0].mes;
   const supabase = await createClient();
-  const [{ data, error }, sinRecibirRes] = await Promise.all([
-    supabase.rpc("cierre_mes", { p_mes: mes }),
+  const hoy = todayCdmx();
+  // Desde el día 7 del mes siguiente el cierre se guarda como DEFINITIVO (una sola vez) y ya no cambia.
+  await supabase.rpc("cierre_guardar", { p_mes: mes });
+  const { data: guardado } = await supabase.from("cierres_mes").select("datos,cerrado_at").eq("mes", mes).maybeSingle();
+  const [{ data: calculado, error }, sinRecibirRes] = await Promise.all([
+    guardado ? Promise.resolve({ data: guardado.datos, error: null }) : supabase.rpc("cierre_mes", { p_mes: mes }),
     supabase.rpc("compras_sin_recibir", { p_dias: 0 }),
   ]);
+  const data = calculado;
+  const siguiente = mesSiguiente(mes);
+  const ultimoDia = Number(new Date(Date.UTC(Number(mes.slice(0, 4)), Number(mes.slice(5, 7)), 0)).getUTCDate());
+  const diaPreliminar = `${mes.slice(0, 8)}${String(Math.min(30, ultimoDia)).padStart(2, "0")}`;
+  const diaDefinitivo = `${siguiente.slice(0, 8)}07`;
+  const estado = guardado
+    ? { cls: "ok", txt: `Definitivo · guardado el ${fechaCorta(String(guardado.cerrado_at).slice(0, 10))}: estos números ya no cambian.` }
+    : hoy >= diaPreliminar
+      ? { cls: "warn", txt: `Preliminar: todavía pueden cambiar (devoluciones, cargos de ML, precio del oro). Se vuelve definitivo el ${fechaCorta(diaDefinitivo)}.` }
+      : { cls: "neutral", txt: `Mes en curso: el cierre preliminar sale el ${fechaCorta(diaPreliminar)} y el definitivo el ${fechaCorta(diaDefinitivo)}.` };
   const sinRecibir = ((sinRecibirRes.data ?? []) as { fecha: string; monto: number; proveedor: string }[]).filter((x) => x.fecha < mesSiguiente(mes));
   if (error) throw new Error(error.message);
   const c = data as Cierre;
@@ -61,6 +75,7 @@ export default async function CierreMesPage({ searchParams }: { searchParams: Pr
           <div className="muted"><Link href="/reporte">← Reporte mensual</Link></div>
           <h1>Cierre de mes · {nombreMes(mes)}</h1>
           <div className="muted">Utilidad del mes, cuadre del inventario contra las ventas y capital al cierre. Es lo mismo que revisa la rutina de fin de mes.</div>
+          <div style={{ marginTop: 6 }}><span className={`tag ${estado.cls}`}>{estado.txt}</span></div>
         </div>
       </div>
       <div className="chips" style={{ marginBottom: 12 }}>
