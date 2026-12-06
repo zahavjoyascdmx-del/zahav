@@ -37,7 +37,7 @@ export default async function Terminos() {
         <h2>Pagos</h2>
         <ul>
           <li>
-            Los pagos se procesan con Mercado Pago: tarjeta de crédito o débito, Apple Pay o saldo de Mercado Pago. {NOMBRE} nunca recibe ni
+            Los pagos se procesan con Mercado Pago: tarjeta de crédito o débito, o saldo de Mercado Pago. {NOMBRE} nunca recibe ni
             guarda los datos de tu tarjeta.
           </li>
           <li>

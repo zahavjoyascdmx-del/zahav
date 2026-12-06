@@ -6,7 +6,7 @@ export const ESTADOS: Record<string, { label: string; cls: string }> = {
   entregada: { label: "Entregada", cls: "ok" },
   cancelada: { label: "Cancelada", cls: "bad" },
 };
-export const CANALES = ["directa", "whatsapp", "instagram", "facebook", "amazon", "mostrador", "otro"];
+export const CANALES = ["directa", "tienda", "whatsapp", "instagram", "facebook", "amazon", "mostrador", "otro"];
 export const METODOS = ["transferencia", "efectivo", "tarjeta", "mercado pago", "otro"];
 export const folio = (id: number) => `ZV-${String(id).padStart(4, "0")}`;
 export const folioRecibo = (id: number) => `R-${String(id).padStart(4, "0")}`;

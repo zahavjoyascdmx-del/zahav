@@ -169,7 +169,7 @@ export default function Carrito({ cfg }: { cfg: { envio_gratis_desde: number; en
           <div className="aviso info">Las piezas de tu carrito ya no están disponibles.</div>
         )}
         <p className="mini suave centro" style={{ marginTop: 12 }}>
-          Pago seguro con Mercado Pago: tarjeta de crédito o débito, Apple Pay o saldo de Mercado Pago.
+          Pago seguro con Mercado Pago: tarjeta de crédito o débito, o saldo de Mercado Pago.
         </p>
       </aside>
     </div>

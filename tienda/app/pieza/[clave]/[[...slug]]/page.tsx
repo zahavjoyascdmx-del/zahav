@@ -29,7 +29,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { clave } = await params;
   const [p, t] = await Promise.all([buscar(clave).catch(() => null), tienda().catch(() => null)]);
   if (!p || !t) return { title: "Pieza no encontrada", robots: { index: false } };
-  const desc = `${p.nombre}. ${p.variosPrecios ? "Desde " : ""}${pesos(p.desde)} MXN, ${t.config.descuento_pct}% menos que en Mercado Libre. Paga con tarjeta, Apple Pay o Mercado Pago y recíbela en todo México.`;
+  const desc = `${p.nombre}. ${p.variosPrecios ? "Desde " : ""}${pesos(p.desde)} MXN, ${t.config.descuento_pct}% menos que en Mercado Libre. Paga con tarjeta o Mercado Pago y recíbela en todo México.`;
   return {
     title: p.nombre,
     description: desc,
@@ -235,7 +235,7 @@ export default async function Pieza({ params }: Params) {
             <summary>Pago seguro</summary>
             <div className="cuerpo">
               <p>
-                Pagas en Mercado Pago con tarjeta de crédito o débito, Apple Pay o tu saldo de Mercado Pago
+                Pagas en Mercado Pago con tarjeta de crédito o débito, o con tu saldo de Mercado Pago
                 {cfg.cuotas_max > 1 ? `, y puedes pagar hasta en ${cfg.cuotas_max} meses con tarjeta de crédito` : ""}. Nosotros nunca vemos
                 los datos de tu tarjeta.
               </p>

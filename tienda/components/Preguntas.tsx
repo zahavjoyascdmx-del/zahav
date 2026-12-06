@@ -9,7 +9,7 @@ export function preguntas(cfg: Config): { p: string; r: string }[] {
     },
     {
       p: "¿Es seguro pagar aquí?",
-      r: "Sí. El cobro lo hace Mercado Pago: puedes pagar con tarjeta de crédito o débito, Apple Pay o tu saldo de Mercado Pago. Nosotros nunca vemos ni guardamos los datos de tu tarjeta.",
+      r: "Sí. El cobro lo hace Mercado Pago: puedes pagar con tarjeta de crédito o débito, o con tu saldo de Mercado Pago. Nosotros nunca vemos ni guardamos los datos de tu tarjeta.",
     },
     {
       p: "¿Puedo pagar a meses?",

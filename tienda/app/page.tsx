@@ -27,7 +27,7 @@ export default async function Inicio() {
       logo: `${urlSitio()}/logo.png`,
       address: cfg.negocio?.ciudad ? { "@type": "PostalAddress", addressLocality: cfg.negocio.ciudad, addressCountry: "MX" } : undefined,
       currenciesAccepted: "MXN",
-      paymentAccepted: "Tarjeta de crédito, tarjeta de débito, Apple Pay, Mercado Pago",
+      paymentAccepted: "Tarjeta de crédito, tarjeta de débito, Mercado Pago",
     },
     {
       "@context": "https://schema.org",
@@ -78,7 +78,7 @@ export default async function Inicio() {
           <div>
             <IconoEscudo />
             <span>
-              <strong>Pago seguro</strong>Tarjeta de crédito o débito, Apple Pay o Mercado Pago.
+              <strong>Pago seguro</strong>Tarjeta de crédito o débito, o saldo de Mercado Pago.
             </span>
           </div>
           <div>

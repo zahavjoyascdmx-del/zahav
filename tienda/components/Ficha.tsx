@@ -402,7 +402,7 @@ export default function Ficha({ p, cfg, guia, arriba, children }: Props) {
         </div>
         <div className="pagos">
           <span>
-            <IconoTarjeta /> Crédito, débito y Apple Pay
+            <IconoTarjeta /> Tarjeta de crédito o débito
           </span>
           <span>
             <IconoCandado /> Pago seguro con Mercado Pago

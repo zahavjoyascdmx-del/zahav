@@ -183,7 +183,7 @@ export default function Pagar({ cfg, cuenta }: Props) {
             {enviando ? "Abriendo Mercado Pago…" : revisando ? "Revisando precios…" : `Pagar ${pesos(total)}`}
           </button>
           <p className="mini suave centro" style={{ marginTop: 12 }}>
-            Te llevamos a Mercado Pago para pagar con tarjeta de crédito o débito, Apple Pay o tu saldo
+            Te llevamos a Mercado Pago para pagar con tarjeta de crédito o débito, o con tu saldo
             {cfg.cuotas_max > 1 ? `, hasta en ${cfg.cuotas_max} meses` : ""}. Nosotros nunca vemos los datos de tu tarjeta.
           </p>
         </>

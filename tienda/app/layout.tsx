@@ -52,7 +52,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         <div className="anuncio" role="note">
           <span>{cfg.descuento_pct}% menos que en Mercado Libre</span>
           <span>Envío gratis desde {pesos(cfg.envio_gratis_desde)}</span>
-          <span>Paga con tarjeta, Apple Pay o Mercado Pago</span>
+          <span>Paga con tarjeta o Mercado Pago</span>
         </div>
         <header className="cabecera">
           <div className="contenedor fila">
