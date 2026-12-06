@@ -6,6 +6,7 @@ import { Kpi } from "@/components/Kpi";
 import { Deudas, type DeudaDetalle } from "@/components/Deudas";
 import { DatosAlDia } from "@/components/DatosAlDia";
 import { AlertaInsumos } from "@/components/AlertaInsumos";
+import { AlertaMeli } from "@/components/AlertaMeli";
 import { addDays, fechaCorta, fechaHora, mxn, num, todayCdmx } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -40,6 +41,7 @@ export default async function Home() {
   return (
     <>
       <Suspense fallback={<PendientesCargando />}><PendientesHoy /></Suspense>
+      <AlertaMeli />
       <AlertaInsumos />
       <div className="page-head">
         <div>

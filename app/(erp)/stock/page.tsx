@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { VerColumnas } from "@/components/VerColumnas";
 import { fechaCorta, mxn, num } from "@/lib/format";
@@ -26,7 +27,7 @@ function Estado({ s }: { s: string | null }) {
 
 export default async function StockPage() {
   const supabase = await createClient();
-  const [stock, items, vars, prods, oro, pub, tallasPub] = await Promise.all([
+  const [stock, items, vars, prods, oro, pub, tallasPub, netoPza] = await Promise.all([
     supabase.rpc("stock_full_actual"),
     supabase.from("meli_items").select("item_id,title,status,logistic_type,available_quantity,permalink,product_id,price").neq("status", "closed"),
     supabase.from("meli_variations").select("item_id,variation_id,color,talla,available_quantity,price"),
@@ -34,6 +35,8 @@ export default async function StockPage() {
     supabase.from("gold_prices").select("proveedor,kilates,precio,mes").order("mes", { ascending: false }),
     supabase.rpc("publicidad_sin_stock"),
     supabase.rpc("publicidad_tallas_agotadas"),
+    // Lo que ML deposita por pieza en las ventas de los últimos 60 días (con reventa, descuentos y comisiones).
+    supabase.rpc("neto_por_pieza", { p_dias: 60 }),
   ]);
   const tallasAgotadas = (tallasPub.data ?? []) as TallasAgotadas[];
   const publicidad = (pub.data ?? []) as PublicidadSinStock[];
@@ -55,7 +58,19 @@ export default async function StockPage() {
     if (p.grams != null && !pr) return null;
     return Number(p.grams ?? 0) * Number(pr ?? 0) + Number(p.cost_fixed ?? 0);
   };
-  const valorVenta = (list: Row[]) => list.reduce((a, r) => a + r.available * precioVenta(r), 0);
+  // Precio que paga ML por pieza: lo depositado ÷ piezas vendidas de esa publicación en 60 días.
+  // Si la publicación casi no vendió, su precio actual × la proporción general (depositado ÷ precio de lista).
+  const netoItem = new Map(((netoPza.data ?? []) as { item_id: string; piezas: number; neto: number }[])
+    .filter((n) => Number(n.piezas) >= 2 && Number(n.neto) > 0).map((n) => [n.item_id, Number(n.neto) / Number(n.piezas)]));
+  let sumNeto = 0, sumLista = 0;
+  for (const n of (netoPza.data ?? []) as { item_id: string; piezas: number; neto: number }[]) {
+    const lista = Number(itemList.find((i) => i.item_id === n.item_id)?.price ?? 0);
+    if (lista > 0 && Number(n.neto) > 0) { sumNeto += Number(n.neto); sumLista += lista * Number(n.piezas); }
+  }
+  const proporcionML = sumLista > 0 ? Math.min(1, sumNeto / sumLista) : 1;
+  const precioML = (r: Row) => (r.item_id ? netoItem.get(r.item_id) : undefined) ?? precioVenta(r) * proporcionML;
+  const valorVenta = (list: Row[]) => list.reduce((a, r) => a + r.available * precioML(r), 0);
+  const valorLista = (list: Row[]) => list.reduce((a, r) => a + r.available * precioVenta(r), 0);
   const valorCosto = (list: Row[]) => list.reduce((a, r) => a + r.available * (costoPieza(r) ?? 0), 0);
   const sinCosto = (list: Row[]) => list.filter((r) => r.available > 0 && costoPieza(r) == null).reduce((a, r) => a + r.available, 0);
 
@@ -92,7 +107,7 @@ export default async function StockPage() {
       <div className="page-head">
         <div>
           <h1>Stock</h1>
-          <div className="muted">Por publicación · abre cada una para ver tallas y colores · foto de Full del {fecha ? fechaCorta(fecha) : "—"}</div>
+          <div className="muted">Por publicación · abre cada una para ver tallas y colores · foto de Full del {fecha ? fechaCorta(fecha) : "—"} · <Link href="/stock/regresos">Lo que regresa de Full (retiros, perdidas, devoluciones)</Link></div>
         </div>
       </div>
       <div className="card" style={{ marginBottom: 14 }}>
@@ -103,9 +118,9 @@ export default async function StockPage() {
           <div className="kpi"><div className="label">Publicaciones en Full</div><div className="value">{num(groups.length)}</div></div>
         </div>
         <div className="kpi-row" style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid var(--line)" }}>
-          <div className="kpi"><div className="label">Valor a precio de venta</div><div className="value">{mxn(totalVenta)}</div><div className="sub">piezas disponibles × precio actual de cada publicación</div></div>
+          <div className="kpi"><div className="label">Valor a precio de venta</div><div className="value">{mxn(totalVenta)}</div><div className="sub">lo que ML te paga por pieza (depositado en 60 días, con reventa y descuentos) · a precio de lista serían {mxn(valorLista(rows))}</div></div>
           <div className="kpi"><div className="label">Valor a costo</div><div className="value">{mxn(totalCosto)}</div><div className="sub">oro pagado ({oroVigente || "sin precio de oro"}) + diamantes, piedras y plata{totalSinCosto > 0 ? ` · ${num(totalSinCosto)} pzas sin costo capturado` : ""}</div></div>
-          <div className="kpi"><div className="label">Margen bruto del stock</div><div className="value">{mxn(totalVenta - totalCosto)}</div><div className="sub">venta − costo, antes de comisiones e impuestos</div></div>
+          <div className="kpi"><div className="label">Margen bruto del stock</div><div className="value">{mxn(totalVenta - totalCosto)}</div><div className="sub">lo que paga ML − costo</div></div>
         </div>
       </div>
 

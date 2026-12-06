@@ -4,15 +4,16 @@ import { createClient } from "@/lib/supabase/server";
 import { Logo } from "@/components/Logo";
 import type { Negocio } from "@/lib/directas";
 import { borrarMovPrestamo, borrarPrestamo, crearPrestamo, guardarNegocio, movimientoPrestamo } from "./actions";
-import { fechaCorta, mxn, todayCdmx } from "@/lib/format";
+import { fechaCorta, fechaHora, mxn, todayCdmx } from "@/lib/format";
+import { meliDesconectado, urlRegreso, type EstadoMeli } from "@/lib/meli-conexion";
 
 export const dynamic = "force-dynamic";
 
 type Prestamo = { id: number; acreedor: string; nota: string | null; activo: boolean };
 type MovPrestamo = { id: number; prestamo_id: number; fecha: string; tipo: "prestamo" | "abono"; monto: number; nota: string | null };
 
-export default async function ConfigPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
-  const { ok, error } = await searchParams;
+export default async function ConfigPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string; meli?: string }> }) {
+  const { ok, error, meli } = await searchParams;
   const supabase = await createClient();
   const hoy = todayCdmx();
   const [prestRes, movPrestRes] = await Promise.all([
@@ -20,6 +21,9 @@ export default async function ConfigPage({ searchParams }: { searchParams: Promi
     supabase.from("prestamo_movimientos").select("id,prestamo_id,fecha,tipo,monto,nota").order("fecha").order("id"),
   ]);
   const prestamos = (prestRes.data ?? []) as Prestamo[];
+  const { data: meliData, error: meliErr } = await supabase.rpc("meli_conexion_estado");
+  const estadoMeli = meliErr ? null : (meliData as EstadoMeli);
+  const regreso = await urlRegreso();
   const movsPrest = (movPrestRes.data ?? []) as MovPrestamo[];
   const saldoPrest = (id: number) => movsPrest.filter((m) => m.prestamo_id === id).reduce((a, m) => a + (m.tipo === "prestamo" ? 1 : -1) * Number(m.monto), 0);
   const { data } = await supabase.from("settings").select("key,value").in("key", ["negocio", "gastos_fijos", "presupuesto", "lead_time_days", "buffer_days", "margen_objetivo", "margen_liquidacion", "utilidad_minima_pz", "margen_reducido", "liquidacion_dias", "liquidacion_pct", "publicidad_iva"]);
@@ -37,6 +41,23 @@ export default async function ConfigPage({ searchParams }: { searchParams: Promi
       </div>
       {ok && <p className="notice" style={{ background: "var(--calm-bg)", color: "var(--calm)" }}>Guardado.</p>}
       {error === "prestamo" && <p className="error">Escribe a quién le debes y un monto mayor a cero.</p>}
+      <div id="mercado-libre" className="card" style={{ marginBottom: 14, ...(meliDesconectado(estadoMeli) ? { borderColor: "var(--alarm)" } : {}) }}>
+        <h2 style={{ marginTop: 0 }}>Conexión con Mercado Libre</h2>
+        {meli === "ok" && <p className="notice" style={{ background: "var(--calm-bg)", color: "var(--calm)" }}>Listo: Mercado Libre quedó reconectado.</p>}
+        {meli === "proceso" && <p className="notice">ML ya respondió; la reconexión se está terminando. Recarga en un minuto.</p>}
+        {(meli === "error" || meli === "invalido") && <p className="error">No se pudo reconectar. Vuelve a intentarlo; si sigue fallando, revisa que la dirección de regreso de abajo esté registrada en la app de ML.</p>}
+        {!estadoMeli ? (
+          <p className="muted">Falta el cambio de base de la tanda 3 para ver el estado de la conexión.</p>
+        ) : meliDesconectado(estadoMeli) ? (
+          <p className="error">Mercado Libre dejó de dar acceso{estadoMeli.claims_estado === "sin_permiso" ? " (falta el permiso de reclamos)" : ""}. Reconecta con la cuenta de la tienda.</p>
+        ) : (
+          <p className="muted">Conectado. Última sincronización buena: {estadoMeli.ultima_ok ? fechaHora(estadoMeli.ultima_ok) : "—"}.</p>
+        )}
+        <a className="btn" href="/meli/conectar">Reconectar Mercado Libre</a>
+        <p className="muted" style={{ fontSize: 12, marginBottom: 0 }}>
+          Te lleva a Mercado Libre para autorizar otra vez con la cuenta de la tienda (debe ser la misma cuenta). En la app de ML (developers.mercadolibre.com.mx → tu aplicación) la dirección de regreso debe ser exactamente: <b>{regreso}</b>
+        </p>
+      </div>
       <form action={guardarNegocio}>
         <div className="grid grid-2">
           <div className="card">
