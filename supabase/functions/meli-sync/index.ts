@@ -313,13 +313,14 @@ async function leerExcluidos(): Promise<Set<string>> {
 const minFecha = (a: string | undefined, b: string) => (a && a < b ? a : b);
 
 /** Inventarios con señal de envío a Full entre `desde` y hoy: algo en tránsito, o que subió lo disponible + en tránsito. */
-async function inventariosConMovimiento(desde: string): Promise<Map<string, string>> {
+async function inventariosConMovimiento(desde: string, hasta?: string): Promise<Map<string, string>> {
   // PostgREST entrega máx. 1,000 filas por consulta: se pagina hasta traer todas.
   const data: { snapshot_date: string; inventory_id: string; available: number; in_transit: number }[] = [];
   for (let from = 0; ; from += 1000) {
     const { data: page, error } = await sb.from("meli_stock_snapshots")
       .select("snapshot_date,inventory_id,available,in_transit")
       .gte("snapshot_date", addDays(desde, -1))
+      .lte("snapshot_date", hasta ?? "9999-12-31")
       .order("snapshot_date", { ascending: true }).order("inventory_id", { ascending: true })
       .range(from, from + 999);
     if (error) throw new Error(error.message);
@@ -351,7 +352,7 @@ function addDays(d: string, n: number) {
  * `budgetMs`: tiempo máximo para esta parte (para no quitarle tiempo a órdenes y pagos en la corrida de cada hora).
  * `backfillDesde`: además, todos los inventarios con movimiento desde esa fecha (recuperar huecos).
  */
-async function syncOperations(stats: Json, errors: string[], budgetMs: number, backfillDesde?: string) {
+async function syncOperations(stats: Json, errors: string[], budgetMs: number, backfillDesde?: string, backfillHasta?: string) {
   const today = cdmxDate();
   const opsStart = Date.now();
   const pend = await leerPendientes();
@@ -359,7 +360,8 @@ async function syncOperations(stats: Json, errors: string[], budgetMs: number, b
   const reciente = await inventariosConMovimiento(addDays(today, -1));
   for (const [inv, d] of reciente) pend[inv] = minFecha(pend[inv], minFecha(d, addDays(today, -3)));
   if (backfillDesde) {
-    for (const [inv, d] of await inventariosConMovimiento(backfillDesde)) pend[inv] = minFecha(pend[inv], d);
+    // Por tramos: solo las fotos de ese periodo (una corrida desde octubre leía todo hasta hoy y se quedaba sin tiempo).
+    for (const [inv, d] of await inventariosConMovimiento(backfillDesde, backfillHasta)) pend[inv] = minFecha(pend[inv], d);
   }
   const hechos = new Map<string, string>();
   // Los excluidos se quitan también de la lista guardada ("0000" = quitar sin importar la fecha).
@@ -864,8 +866,11 @@ Deno.serve(async (req: Request) => {
     const has = (...k: string[]) => k.includes(kind);
     if (has("items", "daily", "full")) await syncItems(stats, errors);
     if (has("stock", "incremental", "daily", "full")) await syncStock(stats, errors);
-    // Recuperar huecos de operaciones de Full: { kind: "full_ops_backfill", from: "2026-11-28" }. Se repite hasta que no queden pendientes.
-    if (has("full_ops_backfill")) await syncOperations(stats, errors, 100_000, String(body.from ?? addDays(cdmxDate(), -7)));
+    // Recuperar huecos de operaciones de Full por tramos: { kind: "full_ops_backfill", from: "2026-10-01", to: "2026-10-07" }.
+    // Lo que no alcance queda en pendientes y sigue en las corridas de cada hora.
+    if (has("full_ops_backfill")) {
+      await syncOperations(stats, errors, 80_000, String(body.from ?? addDays(cdmxDate(), -7)), body.to ? String(body.to) : undefined);
+    }
     // Cada hora: solo las órdenes que cambiaron (máx. 7 días atrás). Una vez al día, la corrida "orders" repasa 60 días.
     if (has("incremental")) await syncOrdersCambiadas(stats, Number(body.days ?? 7));
     if (has("orders", "full")) await syncOrdersIncremental(stats, Number(body.days ?? 60));
