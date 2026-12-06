@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { anotarError, mensajeError } from "@/lib/errores";
 import { PAQUETERIAS, revisarLlave, type LlaveId, type TOrigen } from "@/lib/tienda";
 
 export type Resultado = { ok: boolean; error?: string; mensaje?: string } | null;
@@ -10,8 +11,16 @@ const ACCIONES_PEDIDO = ["enviado", "entregado", "pagado", "cancelar", "reintent
 const PRUEBAS = ["probar", "dominio_correo", "cron", "precios", "descripciones"] as const;
 const LLAVES: LlaveId[] = ["mp_access_token", "envia_token", "resend_key"];
 
-/** Mensaje de Postgres sin prefijos técnicos. */
-const limpio = (m: string) => m.replace(/^(ERROR:\s*)+/i, "").trim() || "No se pudo completar.";
+/**
+ * Mensaje para el dueño. Sesión vencida, sin conexión, etc. salen igual que en el resto del ERP (lib/errores);
+ * los avisos propios de la tienda (p. ej. "Revisa el correo para avisos") salen tal cual. Queda anotado en el registro de errores.
+ */
+function limpio(e: { message: string; code?: string }) {
+  anotarError("/tienda", e);
+  const claro = mensajeError(e);
+  if (!claro.startsWith("No se pudo guardar")) return claro;
+  return e.message.replace(/^(ERROR:\s*)+/i, "").trim() || "No se pudo completar.";
+}
 
 export async function accionPedido(id: number, accion: string, datos: Record<string, string> = {}): Promise<Resultado> {
   if (!Number.isSafeInteger(id) || !(ACCIONES_PEDIDO as readonly string[]).includes(accion)) {
@@ -27,7 +36,7 @@ export async function accionPedido(id: number, accion: string, datos: Record<str
   }
   const supabase = await createClient();
   const { error } = await supabase.rpc("tienda_admin_pedido", { p_id: id, p_accion: accion, p_datos: limpios });
-  if (error) return { ok: false, error: limpio(error.message) };
+  if (error) return { ok: false, error: limpio(error) };
   revalidatePath("/tienda");
   return { ok: true };
 }
@@ -97,7 +106,7 @@ export async function guardarConfig(fd: FormData): Promise<Resultado> {
 
   const supabase = await createClient();
   const { error } = await supabase.rpc("tienda_admin_guardar_config", { p_cfg: cfg });
-  if (error) return { ok: false, error: limpio(error.message) };
+  if (error) return { ok: false, error: limpio(error) };
   revalidatePath("/tienda");
   return { ok: true, mensaje: "Guardado. La tienda toma los cambios en menos de 5 minutos." };
 }
@@ -115,7 +124,7 @@ export async function guardarLlave(fd: FormData): Promise<Resultado> {
   }
   const supabase = await createClient();
   const { error } = await supabase.rpc("tienda_admin_guardar_secreto", { p_nombre: nombre, p_valor: borrar ? "" : valor });
-  if (error) return { ok: false, error: limpio(error.message) };
+  if (error) return { ok: false, error: limpio(error) };
   // Al cambiar una llave se vuelve a probar la conexión; el resultado llega en unos segundos.
   await supabase.rpc("tienda_admin_probar", { p_accion: "probar" });
   revalidatePath("/tienda");
@@ -125,7 +134,7 @@ export async function guardarLlave(fd: FormData): Promise<Resultado> {
 export async function origenML(): Promise<{ ok: boolean; error?: string; origen?: Partial<TOrigen> }> {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("tienda_admin_origen_ml");
-  if (error) return { ok: false, error: limpio(error.message) };
+  if (error) return { ok: false, error: limpio(error) };
   if (!data) return { ok: false, error: "No encontré envíos propios recientes en Mercado Libre con dirección de origen." };
   const d = data as Record<string, string | null>;
   return {
@@ -142,6 +151,6 @@ export async function correrTienda(accion: string): Promise<Resultado> {
   if (!(PRUEBAS as readonly string[]).includes(accion)) return { ok: false, error: "Acción desconocida." };
   const supabase = await createClient();
   const { error } = await supabase.rpc("tienda_admin_probar", { p_accion: accion });
-  if (error) return { ok: false, error: limpio(error.message) };
+  if (error) return { ok: false, error: limpio(error) };
   return { ok: true };
 }
