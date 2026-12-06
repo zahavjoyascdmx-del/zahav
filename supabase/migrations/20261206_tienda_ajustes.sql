@@ -8,6 +8,8 @@
 -- 4. tienda_srv_pago: Mercado Pago avisa varias veces del mismo pago; solo se anota en el historial cuando algo cambia,
 --    y un aviso con menos datos no borra los que ya se tenían (método, meses, lo que recibes neto).
 -- 5. Los folios vuelven a empezar en ZJ-1001 (las pruebas, que se deshicieron, habían gastado algunos números).
+-- 6. El catálogo trae la familia de Mercado Libre (family_id / family_name): las publicaciones de un mismo modelo
+--    (una por talla o color) se muestran en la tienda como una sola pieza con sus opciones.
 
 create or replace function tienda.arr(j jsonb) returns jsonb
 language sql immutable set search_path = '' as $$
@@ -110,6 +112,8 @@ begin
       select jsonb_agg(jsonb_build_object(
         'id', i.item_id,
         'titulo', i.title,
+        'familia', i.raw->>'family_id',
+        'nombre', nullif(trim(i.raw->>'family_name'), ''),
         'dominio', i.raw->>'domain_id',
         'product_id', i.product_id,
         'vendidos', i.sold_quantity,
