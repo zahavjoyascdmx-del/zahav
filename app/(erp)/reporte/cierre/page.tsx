@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { fechaCorta, mxn, num, todayCdmx } from "@/lib/format";
+import { BotonEnviar } from "@/components/BotonEnviar";
+import { cerrarMes, reabrirMes } from "./actions";
 import { Deudas, type DeudaDetalle } from "@/components/Deudas";
 import { ComoSaleUtilidad, type Utilidad as UtilidadBase } from "@/components/ComoSaleUtilidad";
 import { listaMeses, mesAnterior, mesSiguiente, nombreMes } from "@/lib/reporte";
@@ -27,29 +29,25 @@ const delta = (a: number, b: number) => {
   return `${d >= 0 ? "+" : ""}${mxn(d)} vs mes anterior`;
 };
 
-export default async function CierreMesPage({ searchParams }: { searchParams: Promise<{ mes?: string }> }) {
-  const { mes: mesParam } = await searchParams;
+export default async function CierreMesPage({ searchParams }: { searchParams: Promise<{ mes?: string; ok?: string }> }) {
+  const { mes: mesParam, ok } = await searchParams;
   const meses = listaMeses(todayCdmx(), 13);
   const mes = meses.some((m) => m.mes === mesParam) ? (mesParam as string) : meses[0].mes;
   const supabase = await createClient();
   const hoy = todayCdmx();
-  // Desde el día 7 del mes siguiente el cierre se guarda como DEFINITIVO (una sola vez) y ya no cambia.
-  await supabase.rpc("cierre_guardar", { p_mes: mes });
+  // El cierre DEFINITIVO lo guarda el dueño con el botón "Cerrar mes" (desde el día 7 del mes siguiente); ver la página no guarda nada.
   const { data: guardado } = await supabase.from("cierres_mes").select("datos,cerrado_at").eq("mes", mes).maybeSingle();
-  const [{ data: calculado, error }, sinRecibirRes] = await Promise.all([
+  const [{ data: calculado, error }, sinRecibirRes, factRes] = await Promise.all([
     guardado ? Promise.resolve({ data: guardado.datos, error: null }) : supabase.rpc("cierre_mes", { p_mes: mes }),
     supabase.rpc("compras_sin_recibir", { p_dias: 0 }),
+    supabase.from("meli_billing_periods").select("date_to,synced_at").eq("period_key", mes).maybeSingle(),
   ]);
   const data = calculado;
   const siguiente = mesSiguiente(mes);
   const ultimoDia = Number(new Date(Date.UTC(Number(mes.slice(0, 4)), Number(mes.slice(5, 7)), 0)).getUTCDate());
   const diaPreliminar = `${mes.slice(0, 8)}${String(Math.min(30, ultimoDia)).padStart(2, "0")}`;
   const diaDefinitivo = `${siguiente.slice(0, 8)}07`;
-  const estado = guardado
-    ? { cls: "ok", txt: `Definitivo · guardado el ${fechaCorta(String(guardado.cerrado_at).slice(0, 10))}: estos números ya no cambian.` }
-    : hoy >= diaPreliminar
-      ? { cls: "warn", txt: `Preliminar: todavía pueden cambiar (devoluciones, cargos de ML, precio del oro). Se vuelve definitivo el ${fechaCorta(diaDefinitivo)}.` }
-      : { cls: "neutral", txt: `Mes en curso: el cierre preliminar sale el ${fechaCorta(diaPreliminar)} y el definitivo el ${fechaCorta(diaDefinitivo)}.` };
+  const puedeCerrar = !guardado && hoy >= diaDefinitivo;
   const sinRecibir = ((sinRecibirRes.data ?? []) as { fecha: string; monto: number; proveedor: string }[]).filter((x) => x.fecha < mesSiguiente(mes));
   if (error) throw new Error(error.message);
   const c = data as Cierre;
@@ -57,6 +55,25 @@ export default async function CierreMesPage({ searchParams }: { searchParams: Pr
   const cancelPct = v.ordenes + v.canceladas > 0 ? (Number(v.canceladas) / (Number(v.ordenes) + Number(v.canceladas))) * 100 : 0;
   const oroFaltante = u.precios_oro.filter((p) => !p.capturado_este_mes);
   const oroRaro = u.precios_oro.filter((p) => Number(p.precio) < 1000);
+  // Lista de revisión antes de cerrar el mes como definitivo.
+  const fact = factRes.data as { date_to: string; synced_at: string } | null;
+  const ultimoIso = `${mes.slice(0, 8)}${String(ultimoDia).padStart(2, "0")}`;
+  const factAlDia = Boolean(fact && String(fact.date_to).slice(0, 10) >= ultimoIso && String(fact.synced_at).slice(0, 10) > ultimoIso);
+  const sinRecibirMes = sinRecibir.filter((x) => x.fecha >= mes);
+  const revision = [
+    { ok: oroFaltante.length === 0, txt: oroFaltante.length ? `Falta el precio del oro del mes: ${oroFaltante.map((p) => `${p.proveedor} ${p.kilates}`).join(", ")}` : "Precio del oro del mes capturado", href: `/reporte?mes=${mes}` },
+    { ok: Number(u.gastos_mes) > 0, txt: Number(u.gastos_mes) > 0 ? `Gastos del mes capturados (${mxn(u.gastos_mes)})` : "No hay gastos del mes capturados", href: `/gastos?mes=${mes}#gastos` },
+    { ok: factAlDia, txt: factAlDia ? `Facturación de Mercado Libre del mes al día (sincronizada el ${fechaCorta(String(fact!.synced_at).slice(0, 10))})` : "La facturación de Mercado Libre del mes todavía no está completa", href: "/sync" },
+    { ok: sinRecibirMes.length === 0, txt: sinRecibirMes.length ? `${sinRecibirMes.length} ${sinRecibirMes.length === 1 ? "compra del mes" : "compras del mes"} sin entrada a bodega (${mxn(sinRecibirMes.reduce((a, x) => a + Number(x.monto), 0))})` : "Compras del mes recibidas en bodega", href: "/gastos#proveedores" },
+  ];
+  const faltan = revision.filter((r) => !r.ok).length;
+  const estado = guardado
+    ? { cls: "ok", txt: `Definitivo · guardado el ${fechaCorta(String(guardado.cerrado_at).slice(0, 10))}: estos números ya no cambian.` }
+    : puedeCerrar
+      ? { cls: faltan ? "warn" : "ok", txt: faltan ? `Listo para cerrar, pero falta${faltan === 1 ? "" : "n"} ${faltan} ${faltan === 1 ? "cosa" : "cosas"} de revisar.` : "Listo para cerrar: todo está completo." }
+      : hoy >= diaPreliminar
+        ? { cls: "warn", txt: `Preliminar: todavía pueden cambiar (devoluciones, cargos de ML, precio del oro). Se puede cerrar como definitivo desde el ${fechaCorta(diaDefinitivo)}.` }
+        : { cls: "neutral", txt: `Mes en curso: el cierre preliminar sale el ${fechaCorta(diaPreliminar)}; se puede cerrar como definitivo desde el ${fechaCorta(diaDefinitivo)}.` };
   const alertas: string[] = [];
   if (oroFaltante.length) alertas.push(`Precio del oro sin capturar este mes para ${oroFaltante.map((p) => `${p.proveedor} ${p.kilates}`).join(", ")}: se usó el del mes anterior.`);
   if (oroRaro.length) alertas.push(`Precio del oro sospechoso (menos de 1,000 por gramo): ${oroRaro.map((p) => `${p.proveedor} ${p.kilates} = ${num(p.precio)}`).join(", ")}.`);
@@ -76,6 +93,9 @@ export default async function CierreMesPage({ searchParams }: { searchParams: Pr
           <h1>Cierre de mes · {nombreMes(mes)}</h1>
           <div className="muted">Utilidad del mes, cuadre del inventario contra las ventas y capital al cierre. Es lo mismo que revisa la rutina de fin de mes.</div>
           <div style={{ marginTop: 6 }}><span className={`tag ${estado.cls}`}>{estado.txt}</span></div>
+          {ok === "cerrado" && <p className="aviso-ok" style={{ marginTop: 8 }}>Mes cerrado como definitivo.</p>}
+          {ok === "reabierto" && <p className="aviso-ok" style={{ marginTop: 8 }}>Cierre reabierto: los números se vuelven a calcular.</p>}
+          {ok === "no" && <p className="notice" style={{ marginTop: 8 }}>No se cerró: todavía no es día 7 del mes siguiente o el mes ya estaba cerrado.</p>}
         </div>
       </div>
       <div className="chips" style={{ marginBottom: 12 }}>
@@ -90,6 +110,38 @@ export default async function CierreMesPage({ searchParams }: { searchParams: Pr
         <div className="kpi"><div className="label">Capital</div><div className="value">{mxn(inv.capital)}</div><div className="sub">inventario + {mxn(inv.por_liberar)} por liberar en Mercado Pago − deudas {mxn(inv.deuda)}{inv.deuda_detalle ? ` (préstamos ${mxn(inv.deuda_detalle.prestamos)} + proveedores ${mxn(inv.deuda_detalle.proveedores)})` : ""} · falta sumar banco y saldo de Mercado Pago</div></div>
       </div>
       {inv.deuda_detalle && <div style={{ marginTop: 14 }}><Deudas d={inv.deuda_detalle} titulo={`Deudas al cierre de ${nombreMes(mes).toLowerCase()}`} /></div>}
+
+      {(puedeCerrar || guardado) && (
+        <div className={`card ${guardado ? "" : faltan ? "pendiente" : ""}`} style={{ marginTop: 14 }}>
+          <h2>{guardado ? "Cierre definitivo" : "Cerrar el mes como definitivo"}</h2>
+          {!guardado && (
+            <>
+              <p className="muted" style={{ marginTop: 0 }}>Al cerrar se guarda una foto de estos números y ya no cambian en Reporte, Cierre ni Resumen anual. Si después llega un dato, lo puedes reabrir.</p>
+              {revision.map((r, i) => (
+                <div key={i} style={{ display: "flex", gap: 8, alignItems: "center", padding: "6px 0", borderTop: "1px solid var(--line)" }}>
+                  <span className={`tag ${r.ok ? "ok" : "bad"}`}>{r.ok ? "Listo" : "Falta"}</span>
+                  <span style={{ flex: 1 }}>{r.txt}</span>
+                  {!r.ok && <Link href={r.href} prefetch={false} className="chip">Resolver</Link>}
+                </div>
+              ))}
+              <form action={cerrarMes} style={{ marginTop: 10 }}>
+                <input type="hidden" name="mes" value={mes} />
+                <BotonEnviar className={faltan ? "btn secondary" : "btn"} pendiente="Cerrando…"
+                  confirmar={faltan ? `Faltan ${faltan} ${faltan === 1 ? "cosa" : "cosas"} de revisar. ¿Cerrar ${nombreMes(mes).toLowerCase()} de todos modos? Los números ya no cambiarán.` : `¿Cerrar ${nombreMes(mes).toLowerCase()} como definitivo? Los números ya no cambiarán.`}>
+                  {faltan ? "Cerrar de todos modos" : "Cerrar mes (definitivo)"}
+                </BotonEnviar>
+              </form>
+            </>
+          )}
+          {guardado && (
+            <form action={reabrirMes}>
+              <input type="hidden" name="mes" value={mes} />
+              <p className="muted" style={{ marginTop: 0 }}>Si llegó un dato tarde o tu contador cambió una regla (por ejemplo el IVA de la publicidad), reabre el mes: se borra la foto y los números se vuelven a calcular.</p>
+              <BotonEnviar className="btn secondary" pendiente="Reabriendo…" confirmar={`¿Reabrir el cierre de ${nombreMes(mes).toLowerCase()}? Se borra la foto guardada y los números se vuelven a calcular.`}>Reabrir cierre</BotonEnviar>
+            </form>
+          )}
+        </div>
+      )}
 
       {alertas.length > 0 && (
         <div className="card pendiente" style={{ marginTop: 14 }}>
