@@ -1,10 +1,12 @@
 import { createClient } from "@/lib/supabase/server";
-import { fechaCorta, num, todayCdmx } from "@/lib/format";
-import { agregarMovimiento, borrarMovimiento, guardarConteo, guardarEmpaques } from "./actions";
+import { addDays, fechaCorta, num, todayCdmx } from "@/lib/format";
+import Link from "next/link";
+import { BotonConfirmar } from "@/components/BotonConfirmar";
+import { agregarMovimiento, aplicarFullPendiente, borrarMovimiento, guardarConteo, guardarEmpaques } from "./actions";
 
 export const dynamic = "force-dynamic";
 
-type Resumen = { insumo_id: string; nombre: string; conteo_inicial: number; minimo: number; compras: number; a_full: number; ventas_bodega: number; directas: number; devoluciones: number; ajustes: number; existencia: number };
+type Resumen = { insumo_id: string; nombre: string; conteo_inicial: number; minimo: number; compras: number; a_full: number; ventas_bodega: number; directas: number; devoluciones: number; ajustes: number; existencia: number; a_full_pendiente?: number };
 type Mov = { id: number; fecha: string; insumo_id: string; tipo: string; cantidad: number; nota: string | null; created_by: string | null };
 type Prod = { id: number; name: string; category: string | null; insumo_id: string | null };
 
@@ -12,18 +14,22 @@ const TIPO: Record<string, string> = { compra: "Compra", devolucion: "Devolució
 const OK: Record<string, string> = {
   compra: "Compra registrada.", devolucion: "Devolución registrada.", ajuste: "Ajuste registrado.",
   conteo: "Conteo guardado.", empaques: "Empaques por producto guardados.",
+  full: "Listo: los envíos a Full desde el conteo ya se descontaron de tus cajas y estuches.",
 };
 
 export default async function InsumosPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const { ok, error } = await searchParams;
   const hoy = todayCdmx();
   const supabase = await createClient();
-  const [res, movs, prods, cfg] = await Promise.all([
-    supabase.rpc("insumos_resumen"),
+  const [res0, movs, prods, cfg] = await Promise.all([
+    supabase.rpc("insumos_resumen_v2"),
     supabase.from("insumo_movimientos").select("*").order("fecha", { ascending: false }).order("id", { ascending: false }).limit(200),
     supabase.from("products").select("id,name,category,insumo_id").eq("active", true).order("category").order("sort_order").order("name"),
-    supabase.from("settings").select("key,value").in("key", ["insumos_fecha_conteo", "insumos_devolucion_pct", "insumos_empaque_directas"]),
+    supabase.from("settings").select("key,value").in("key", ["insumos_fecha_conteo", "insumos_devolucion_pct", "insumos_empaque_directas", "insumos_full_auto_desde"]),
   ]);
+  // Mientras no exista la función nueva en la base, se usa la anterior (descuento a Full solo con CSV de colecta).
+  const v2 = !res0.error;
+  const res = v2 ? res0 : await supabase.rpc("insumos_resumen");
   if (res.error) throw new Error(res.error.message);
   const insumos = (res.data ?? []) as Resumen[];
   const set = new Map((cfg.data ?? []).map((s) => [s.key as string, s.value as unknown]));
@@ -33,6 +39,10 @@ export default async function InsumosPage({ searchParams }: { searchParams: Prom
   const nombre = new Map(insumos.map((i) => [i.insumo_id, i.nombre]));
   const productos = (prods.data ?? []) as Prod[];
   const pedir = insumos.filter((i) => Number(i.existencia) <= Number(i.minimo));
+  const autoDesde = String(set.get("insumos_full_auto_desde") ?? hoy);
+  const pendientes = insumos.filter((i) => Number(i.a_full_pendiente ?? 0) > 0);
+  const totalPend = pendientes.reduce((a, i) => a + Number(i.a_full_pendiente), 0);
+  const sinEmpaque = productos.filter((p) => !p.insumo_id);
 
   return (
     <>
@@ -40,14 +50,57 @@ export default async function InsumosPage({ searchParams }: { searchParams: Prom
         <div>
           <h1>Insumos de empaque</h1>
           <div className="muted">
-            Existencia de estuches y cajas. Se descuentan solas desde el día siguiente al conteo ({fechaCorta(fechaConteo)}): ventas de Mercado Libre que salen de bodega (no Full), piezas de cada colecta enviada a Full y ventas directas ({empDirectas ? `un ${(nombre.get(empDirectas) ?? empDirectas).toLowerCase()} cada una` : "sin empaque"}). Compras, devoluciones y correcciones se anotan abajo.
+            Existencia de estuches y cajas. Se descuentan solas desde el día siguiente al conteo ({fechaCorta(fechaConteo)}): ventas de Mercado Libre que salen de bodega (no Full), {v2 ? "piezas que llegan a Full (las mismas que se descuentan de bodega; si subiste CSV de colecta no se cuentan dos veces)" : "piezas de cada colecta enviada a Full"} y ventas directas ({empDirectas ? `un ${(nombre.get(empDirectas) ?? empDirectas).toLowerCase()} cada una` : "sin empaque"}). Compras, devoluciones y correcciones se anotan abajo.
           </div>
         </div>
       </div>
 
       {ok && OK[ok] && <p className="notice" style={{ background: "var(--calm-bg)", color: "var(--calm)", marginBottom: 14 }}>{OK[ok]}</p>}
-      {error && <p className="error">Elige empaque y tipo, y captura una cantidad distinta de cero.</p>}
+      {error === "movimiento" && <p className="error">Elige empaque y tipo, y captura una cantidad distinta de cero.</p>}
       {pedir.length > 0 && <p className="notice" style={{ background: "var(--alarm-bg)", color: "var(--alarm)", marginBottom: 14 }}>Pedir más: {pedir.map((i) => `${i.nombre} (${num(i.existencia)})`).join(", ")}.</p>}
+
+      {totalPend > 0 && (
+        <div className="card" style={{ marginBottom: 14, borderColor: "var(--warn)" }}>
+          <h2 style={{ marginTop: 0 }}>Envíos a Full sin descontar empaque</h2>
+          <p style={{ marginTop: 0 }}>
+            Del {fechaCorta(addDays(fechaConteo, 1))} al {fechaCorta(autoDesde)} llegaron a Full <b>{num(totalPend)} piezas</b> que no descontaron su caja o estuche
+            (antes solo se descontaba con el CSV de colecta). Desde el {fechaCorta(addDays(autoDesde, 1))} ya se descuentan solas.
+          </p>
+          <div className="tbl-wrap">
+            <table className="compact">
+              <thead><tr><th>Empaque</th><th className="num">Hoy dice</th><th className="num">Se descontaría</th><th className="num">Quedaría</th></tr></thead>
+              <tbody>
+                {pendientes.map((i) => {
+                  const queda = Number(i.existencia) - Number(i.a_full_pendiente);
+                  return (
+                    <tr key={i.insumo_id}>
+                      <td>{i.nombre}</td>
+                      <td className="num">{num(i.existencia)}</td>
+                      <td className="num">−{num(i.a_full_pendiente)}</td>
+                      <td className={`num ${queda <= Number(i.minimo) ? "zero" : ""}`}><b>{num(queda)}</b></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          {pendientes.some((i) => Number(i.existencia) - Number(i.a_full_pendiente) < 0) && (
+            <p className="muted">Si alguno queda en negativo, seguramente compraste cajas que no se anotaron: regístralas abajo como compra.</p>
+          )}
+          <form action={aplicarFullPendiente} style={{ marginTop: 10 }}>
+            <BotonConfirmar mensaje={`¿Descontar ${totalPend} cajas y estuches por los envíos a Full desde el conteo? Esto cambia la existencia que ves arriba.`}>
+              Descontar estos envíos
+            </BotonConfirmar>
+          </form>
+        </div>
+      )}
+
+      {sinEmpaque.length > 0 && (
+        <p className="notice" style={{ marginBottom: 14 }}>
+          {num(sinEmpaque.length)} productos no tienen empaque asignado y no descuentan cajas: {sinEmpaque.map((p) => p.name).join(", ")}.{" "}
+          <Link href="#empaques">Asignar empaque</Link>
+        </p>
+      )}
 
       <div className="card tight" style={{ marginBottom: 14 }}>
         <div className="tbl-wrap">
@@ -146,15 +199,15 @@ export default async function InsumosPage({ searchParams }: { searchParams: Prom
         </form>
       </details>
 
-      <details id="empaques" className="card acc" style={{ marginBottom: 14 }} open={ok === "empaques"}>
+      <details id="empaques" className="card acc" style={{ marginBottom: 14 }} open={ok === "empaques" || sinEmpaque.length > 0}>
         <summary><span className="acc-title"><b>Qué empaque lleva cada producto</b><span className="muted">{productos.filter((p) => !p.insumo_id).length} productos sin empaque</span></span></summary>
         <form action={guardarEmpaques} style={{ padding: "0 16px 16px" }}>
           <div className="tbl-wrap">
             <table className="compact editable">
               <thead><tr><th>Producto</th><th>Categoría</th><th>Empaque</th></tr></thead>
               <tbody>
-                {productos.map((p) => (
-                  <tr key={p.id}>
+                {[...sinEmpaque, ...productos.filter((p) => p.insumo_id)].map((p) => (
+                  <tr key={p.id} style={!p.insumo_id ? { background: "var(--warn-bg)" } : undefined}>
                     <td>{p.name}</td>
                     <td className="muted">{p.category ?? ""}</td>
                     <td><select name={`emp__${p.id}`} defaultValue={p.insumo_id ?? ""}>

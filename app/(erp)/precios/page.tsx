@@ -1,6 +1,9 @@
 import Link from "next/link";
+import { DIAS_VENTA_CARO, DINERO_CARO, diasDeVenta, motivoLiquidar } from "@/lib/liquidacion";
+import { AvisoOro } from "@/components/AvisoOro";
+import { Confirmar } from "@/components/Confirmar";
 import { createClient } from "@/lib/supabase/server";
-import { fechaCorta, mxn, num } from "@/lib/format";
+import { fechaCorta, mxn, num, todayCdmx } from "@/lib/format";
 import { agregarLiquidacion, liquidarSugerido, posponerLiquidacion, quitarLiquidacion } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -24,7 +27,7 @@ const DIAS = [30, 60, 90];
 const COLORES = ["Amarillo", "Blanco", "Rosa", "Rojo", "Verde", "Azul"];
 
 export default async function PreciosPage({ searchParams }: { searchParams: Promise<{ dias?: string; ok?: string; error?: string }> }) {
-  const { dias: diasParam, ok, error: errorParam } = await searchParams;
+  const { dias: diasParam, ok } = await searchParams;
   const dias = DIAS.includes(Number(diasParam)) ? Number(diasParam) : 60;
   const supabase = await createClient();
   const [res, cfg, reglasRes, prods, sugRes] = await Promise.all([
@@ -47,7 +50,9 @@ export default async function PreciosPage({ searchParams }: { searchParams: Prom
   });
   const reglas = ((reglasRes.data ?? []) as unknown as Regla[]);
   const sugeridas = (sugRes.data ?? []) as Sugerida[];
-  const aLiquidar = sugeridas.filter((s) => s.alerta);
+  const hoyLiq = todayCdmx();
+  // Vende lento (regla de Configuración) o mucho dinero parado con muchos días de venta; lo más caro primero.
+  const aLiquidar = sugeridas.filter((s) => motivoLiquidar(s, hoyLiq)).sort((a, b) => Number(b.valor_costo) - Number(a.valor_costo));
   const pospuestas = sugeridas.filter((s) => s.pospuesta_hasta && Number(s.pct) < Number(s.umbral) && !s.alerta);
   const liqDias = sugeridas[0]?.dias ?? 60;
   const liqPct = Number(sugeridas[0]?.umbral ?? 10);
@@ -65,6 +70,7 @@ export default async function PreciosPage({ searchParams }: { searchParams: Prom
 
   return (
     <>
+      <AvisoOro />
       <div className="page-head">
         <div>
           <h1>Precios y margen <span className="muted">· objetivo {objetivo.toFixed(2)}× · liquidación {objetivoLiq.toFixed(2)}× · {objetivoRed.toFixed(2)}× si deja más de {mxn(utilMin)} por pieza</span></h1>
@@ -75,7 +81,6 @@ export default async function PreciosPage({ searchParams }: { searchParams: Prom
         </div>
       </div>
       {ok && <div className="flash ok">Guardado.</div>}
-      {errorParam && <div className="flash error">{errorParam}</div>}
       <div className="chips" style={{ marginBottom: 12 }}>
         {DIAS.map((d) => <Link key={d} href={`/precios?dias=${d}`} className={`chip ${d === dias ? "active" : ""}`}>últimos {d} días</Link>)}
       </div>
@@ -140,7 +145,7 @@ export default async function PreciosPage({ searchParams }: { searchParams: Prom
 
 
       <div className="card tight" id="liquidacion-sugerida" style={{ marginTop: 14 }}>
-        <h2>Para poner en liquidación <span className="muted">· en los últimos {liqDias} días vendieron menos del {liqPct}% de su stock</span></h2>
+        <h2>Para poner en liquidación <span className="muted">· vendieron menos del {liqPct}% de su stock en {liqDias} días, o tienen más de {mxn(DINERO_CARO)} parados con más de {DIAS_VENTA_CARO} días de venta</span></h2>
         <p className="muted" style={{ margin: "0 0 8px" }}>
           % vendido = piezas vendidas en {liqDias} días ÷ (vendidas + stock de hoy en Full, tránsito y bodega). Menos de {liqPct}% en {liqDias} días quiere decir que, a ese ritmo, tienes stock para más de {Math.round((liqDias / 30) * (100 - liqPct) / liqPct)} meses.
           No se cuentan productos publicados hace menos de {liqDias} días ni los que ya están en liquidación. Cambia los días y el % en <Link href="/config">Configuración</Link>.
@@ -148,14 +153,15 @@ export default async function PreciosPage({ searchParams }: { searchParams: Prom
         {aLiquidar.length === 0 ? <p className="muted">Nada por ahora: todo vende a buen ritmo.</p> : (
           <div className="tbl-wrap">
             <table className="compact">
-              <thead><tr><th>Producto</th><th className="num">Stock</th><th className="num">Vendidas {liqDias} días</th><th className="num">% vendido</th><th className="num">Detenido a costo</th><th></th></tr></thead>
+              <thead><tr><th>Producto</th><th className="num">Stock</th><th className="num">Vendidas {liqDias} días</th><th className="num">% vendido</th><th className="num">Días de venta</th><th className="num">Detenido a costo</th><th></th></tr></thead>
               <tbody>
                 {aLiquidar.map((s) => (
                   <tr key={`${s.product_id}-${s.color}`}>
-                    <td><div style={{ fontWeight: 600 }}>{s.producto}{s.color ? ` · ${s.color}` : ""}</div><div className="muted">se vende desde {fechaCorta(s.desde)}</div></td>
+                    <td><div style={{ fontWeight: 600 }}>{s.producto}{s.color ? ` · ${s.color}` : ""}</div><div className="muted">se vende desde {fechaCorta(s.desde)}{motivoLiquidar(s, hoyLiq) === "caro" ? " · mucho dinero parado" : " · vende lento"}</div></td>
                     <td className="num">{num(s.stock)}</td>
                     <td className="num">{num(s.vendidas)}</td>
-                    <td className="num zero">{Number(s.pct).toFixed(1)}%</td>
+                    <td className={`num ${s.alerta ? "zero" : ""}`}>{Number(s.pct).toFixed(1)}%</td>
+                    <td className={`num ${diasDeVenta(s) >= DIAS_VENTA_CARO ? "zero" : ""}`}>{Number.isFinite(diasDeVenta(s)) ? num(Math.round(diasDeVenta(s))) : "sin ventas"}</td>
                     <td className="num">{Number(s.valor_costo) > 0 ? mxn(s.valor_costo) : "—"}</td>
                     <td style={{ whiteSpace: "nowrap" }}>
                       <form action={liquidarSugerido} style={{ display: "inline" }}>
@@ -186,7 +192,7 @@ export default async function PreciosPage({ searchParams }: { searchParams: Prom
               {reglas.map((r) => (
                 <li key={r.id} style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 4 }}>
                   <span>{r.products?.name ?? r.product_id} · {r.color ?? "todo el producto"}{r.nota ? ` · ${r.nota}` : ""}</span>
-                  <form action={quitarLiquidacion}><input type="hidden" name="id" value={r.id} /><button className="btn ghost" type="submit">Quitar</button></form>
+                  <form action={quitarLiquidacion}><input type="hidden" name="id" value={r.id} /><Confirmar className="btn ghost" mensaje="¿Quitar este producto de liquidación? Volverá a pedirse el margen normal.">Quitar</Confirmar></form>
                 </li>
               ))}
             </ul>

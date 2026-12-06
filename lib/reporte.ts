@@ -179,16 +179,22 @@ export function temporadasDelAnio(y: number): Temporada[] {
   // Hot Sale: 9 días desde el último lunes de mayo
   const ultimoLunesMayo = 25 + lunes(5, 25);
   const hotSale = `${y}-05-${String(ultimoLunesMayo).padStart(2, "0")}`;
+  // Factores comprobados con las ventas de 2025-2026 (piezas por día contra ~12 de un día normal de oct-nov):
+  // 1-24 dic 13.9/día (×1.16) · 25-31 dic 6.9/día (×0.55) · 1-14 feb 20.3/día (×1.7 a ×1.9).
   return [
-    { nombre: "14 de febrero", factor: 1.5, desde: `${y}-02-01`, hasta: `${y}-02-14` },
+    { nombre: "14 de febrero", factor: 1.8, desde: `${y}-02-01`, hasta: `${y}-02-14` },
     { nombre: "Hot Sale", factor: 1.5, desde: hotSale, hasta: sumarDias(hotSale, 8) },
     { nombre: "Buen Fin", factor: 2, desde: buenFin[0], hasta: buenFin[1] },
+    { nombre: "Navidad", factor: 1.16, desde: `${y}-12-01`, hasta: `${y}-12-24` },
+    { nombre: "Fin de año", factor: 0.55, desde: `${y}-12-25`, hasta: `${y}-12-31` },
   ];
 }
 
 /** Multiplicador de venta de un día (1 = día normal). */
 export function factorDia(iso: string): number {
-  return temporadasDelAnio(Number(iso.slice(0, 4))).reduce((f, t) => (iso >= t.desde && iso <= t.hasta ? Math.max(f, t.factor) : f), 1);
+  // Si el día cae en una temporada se usa su factor (también los menores a 1, como fin de año); si cae en varias, el mayor.
+  const en = temporadasDelAnio(Number(iso.slice(0, 4))).filter((t) => iso >= t.desde && iso <= t.hasta);
+  return en.length ? Math.max(...en.map((t) => t.factor)) : 1;
 }
 
 /** Días "normales" equivalentes de los `dias` que empiezan en `desde` (un día de Buen Fin cuenta como 2). */

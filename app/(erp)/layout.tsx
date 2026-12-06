@@ -1,8 +1,10 @@
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { signOut } from "@/app/login/actions";
-import { Nav } from "@/components/Nav";
+import { Nav, NavCelular } from "@/components/Nav";
 import { Logo } from "@/components/Logo";
+import { AvisoError } from "@/components/AvisoError";
+import { BotonEnviar } from "@/components/BotonEnviar";
 
 export default async function ErpLayout({ children }: { children: ReactNode }) {
   const supabase = await createClient();
@@ -15,17 +17,17 @@ export default async function ErpLayout({ children }: { children: ReactNode }) {
         <Nav />
         <div className="spacer" />
         <div className="user">{email}</div>
-        <form action={signOut}><button type="submit">Salir</button></form>
+        <form action={signOut}><BotonEnviar className="" pendiente="Saliendo…" confirmar="¿Cerrar sesión en este teléfono?">Salir</BotonEnviar></form>
       </aside>
       <div className="content">
         <header className="topbar">
           <div className="topbar-row">
             <Logo width={110} />
-            <form action={signOut}><button type="submit" className="chip">Salir</button></form>
+            <form action={signOut}><BotonEnviar className="chip" pendiente="Saliendo…" confirmar="¿Cerrar sesión en este teléfono?">Salir</BotonEnviar></form>
           </div>
-          <nav className="topnav"><Nav /></nav>
+          <NavCelular />
         </header>
-        <main className="main">{children}</main>
+        <main className="main"><Suspense fallback={null}><AvisoError /></Suspense>{children}</main>
       </div>
     </div>
   );

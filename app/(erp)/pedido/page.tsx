@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { VerColumnas } from "@/components/VerColumnas";
 import { createClient } from "@/lib/supabase/server";
 import { addDays, dec1, fechaCorta, mxn, num, pct, todayCdmx } from "@/lib/format";
 import { BISUTERIA, calcularFila, esBisuteria, listaMeses, recalcularIndicadores, sugerirPedido, temporadasEn, COBERTURA_TOP, TOP_SELLERS, type FilaCalculada, type FilaReporte, type ProductoSugerido, type VarianteSugerida, type VarianteVenta } from "@/lib/reporte";
@@ -16,12 +17,16 @@ export default async function PedidoPage({ searchParams }: { searchParams: Promi
   const desde = addDays(hoy, -(dias - 1));
   const meses = listaMeses(hoy, Math.ceil(dias / 30) + 1);
   const supabase = await createClient();
-  const [reps, pubs, vars, cfg, porMes] = await Promise.all([
+  const mesAntIso = (() => { const d = new Date(hoy.slice(0, 7) + "-01T12:00:00"); d.setMonth(d.getMonth() - 1); return d.toISOString().slice(0, 7) + "-01"; })();
+  const [reps, pubs, vars, cfg, porMes, comprasRes, oroProv] = await Promise.all([
     Promise.all(meses.map((m) => supabase.rpc("reporte_mensual", { p_mes: m.mes }))),
     Promise.all(meses.map((m) => supabase.rpc("publicidad_mes", { p_mes: m.mes }))),
     supabase.rpc("ventas_variantes_todas", { p_desde: desde, p_hasta: hoy }),
     supabase.from("settings").select("key,value").in("key", ["presupuesto", "lead_time_days", "buffer_days", "gastos_fijos"]),
     supabase.rpc("ventas_por_mes", { p_meses: 4 }),
+    // Compras a proveedores de ZAHAV (los que venden oro) del mes pasado y de este, para compararlas con el presupuesto.
+    supabase.from("proveedor_movimientos").select("fecha,monto,proveedores(nombre)").eq("tipo", "compra").gte("fecha", mesAntIso),
+    supabase.from("products").select("proveedor").eq("active", true).not("kilates", "is", null),
   ]);
   for (const r of reps) if (r.error) throw new Error(r.error.message);
   if (vars.error) throw new Error(vars.error.message);
@@ -40,6 +45,10 @@ export default async function PedidoPage({ searchParams }: { searchParams: Promi
   const pctPresu = Number(presuCfg.pct_recibido ?? 60) || 60;
   const presupuestoAuto = Number(presuCfg.fijo) > 0 ? Number(presuCfg.fijo) : Math.round((recibidoProm * pctPresu) / 100);
   const presupuesto = Number(presuParam) > 0 ? Number(presuParam) : presupuestoAuto;
+  const provOro = new Set(((oroProv.data ?? []) as { proveedor: string }[]).map((p) => p.proveedor));
+  const compras = ((comprasRes.data ?? []) as unknown as { fecha: string; monto: number; proveedores: { nombre: string } | null }[]).filter((c) => provOro.has(c.proveedores?.nombre ?? ""));
+  const compradoMes = compras.filter((c) => c.fecha >= mesActual).reduce((a, c) => a + Number(c.monto), 0);
+  const compradoAnt = compras.filter((c) => c.fecha < mesActual).reduce((a, c) => a + Number(c.monto), 0);
 
   // Fila por producto: costo y stock del mes actual, ventas y utilidad acumuladas del periodo (cada mes con su precio de oro)
   const base = new Map<number, FilaCalculada>();
@@ -121,13 +130,20 @@ export default async function PedidoPage({ searchParams }: { searchParams: Promi
           <div className="kpi"><div className="label">Utilidad esperada</div><div className="value">{mxn(res.utilidad)}</div><div className="sub">al vender ese pedido, con la utilidad neta real del periodo</div></div>
           <div className="kpi"><div className="label">Cobertura objetivo</div><div className="value">{cobertura} días</div><div className="sub">{cobertura === coberturaCfg ? `${leadTime} de entrega + ${buffer} de colchón` : "prueba; la configurada es " + coberturaCfg}{cobertura < COBERTURA_TOP ? ` · top sellers ${COBERTURA_TOP} días` : ""}</div></div>
         </div>
+        {(compradoMes > 0 || compradoAnt > presupuestoAuto) && (
+          <p className={compradoMes >= presupuesto ? "error" : "notice"} style={{ marginTop: 12 }}>
+            {compradoMes > 0 && <>Este mes ya compraste {mxn(compradoMes)} a proveedores de oro: {Math.round((compradoMes / Math.max(1, presupuesto)) * 100)}% del presupuesto ({mxn(presupuesto)}). {compradoMes >= presupuesto ? <b>El presupuesto del mes ya se gastó: lo que sugiere esta página sería además de eso.</b> : <>Te quedan {mxn(presupuesto - compradoMes)}.</>} </>}
+            {compradoAnt > presupuestoAuto && <>El mes pasado compraste {mxn(compradoAnt)}, {Math.round((compradoAnt / Math.max(1, presupuestoAuto)) * 100)}% del presupuesto de hoy ({mxn(presupuestoAuto)}).</>}
+            {" "}Las compras se registran en <Link href="/gastos" prefetch={false} style={{ textDecoration: "underline" }}>Gastos y proveedores</Link>.
+          </p>
+        )}
         {temporadas.length > 0 && (
           <p className="notice" style={{ marginTop: 12 }}>
             {temporadas.map((t, i) => {
               const pedirAntes = addDays(t.desde, -leadTime);
               return (
                 <span key={t.nombre + t.desde}>
-                  {i > 0 && " · "}<b>{t.nombre} ×{t.factor}</b> del {fechaCorta(t.desde)} al {fechaCorta(t.hasta)}: la venta de esos días ya se cuenta {t.factor === 2 ? "doble" : `×${t.factor}`} en el pedido
+                  {i > 0 && " · "}<b>{t.nombre} ×{t.factor}</b> del {fechaCorta(t.desde)} al {fechaCorta(t.hasta)}: {t.factor < 1 ? `se vende menos: esos días cuentan ×${t.factor} en el pedido` : `la venta de esos días ya se cuenta ${t.factor === 2 ? "doble" : `×${t.factor}`} en el pedido`}
                   {pedirAntes > hoy ? `; para tener el stock a tiempo pide a más tardar el ${fechaCorta(pedirAntes)}` : pedirAntes <= hoy && t.desde > hoy ? "; ya estás dentro del tiempo de entrega, pide hoy" : ""}.
                 </span>
               );
@@ -154,7 +170,7 @@ export default async function PedidoPage({ searchParams }: { searchParams: Promi
         <div className="card tight" style={{ marginBottom: 14 }}>
           <h2>Top sellers <span className="muted">· tus {TOP_SELLERS} combinaciones de producto y color más vendidas: se cubren {coberturaTop} días de venta{temporadas.length > 0 ? ` (con ${temporadas.map((t) => `${t.nombre} ×${t.factor}`).join(", ")})` : ""} y reciben presupuesto antes que todo lo demás</span></h2>
           <div className="tbl-wrap">
-            <table className="compact">
+            <VerColumnas /><table className="compact mh-3 mh-4 mh-7 mh-8 mh-10">
               <thead><tr><th>Producto</th><th className="num">Vende/mes</th><th className="num">Venta a cubrir</th><th className="num">Stock (Full + bodega)</th><th className="num">Alcanza</th><th className="num">Pedir</th><th className="num">Costo</th><th className="num">Oro</th><th>Tallas a pedir</th><th>Mandar a Full desde bodega</th></tr></thead>
               <tbody>
                 {tops.map((t) => {
@@ -186,7 +202,7 @@ export default async function PedidoPage({ searchParams }: { searchParams: Promi
         <div className="card pendiente" style={{ marginBottom: 14 }}>
           <h2>Ventas que estás perdiendo por tallas agotadas <span className="muted">· aprox. {mxn(utilidadDiariaPerdida * 30)} de utilidad al mes</span></h2>
           <div className="tbl-wrap">
-            <table className="compact">
+            <VerColumnas /><table className="compact mh-2 mh-4 mh-5 mh-6 mh-7">
               <thead><tr><th>Producto</th><th className="num">Demanda en tallas agotadas</th><th className="num">Tallas agotadas</th><th className="num">De esas, en bodega</th><th className="num">Vende/día (real)</th><th className="num">Vendería/día</th><th className="num">Utilidad/pza</th><th className="num">Utilidad perdida/mes</th></tr></thead>
               <tbody>
                 {perdiendo.map((x) => (
@@ -217,7 +233,7 @@ export default async function PedidoPage({ searchParams }: { searchParams: Promi
         <div className="card tight" style={{ marginBottom: 14 }}>
           <h2>{BISUTERIA} <span className="muted">· proveedor China, aparte de ZAHAV: no usa el presupuesto de arriba ni cuenta como top seller · cubre {cobertura} días de venta · total {mxn(resBisu.total)}</span></h2>
           <div className="tbl-wrap">
-            <table className="compact">
+            <VerColumnas /><table className="compact mh-2 mh-4 mh-6 mh-8">
               <thead><tr><th>Producto</th><th className="num">Vendidas</th><th className="num">Vende/mes</th><th className="num">Stock (Full + bodega)</th><th className="num">Alcanza</th><th className="num">Utilidad/pza</th><th className="num">Pedir</th><th className="num">Costo</th><th>Colores a pedir</th></tr></thead>
               <tbody>
                 {bisu.map((x) => (
@@ -242,7 +258,7 @@ export default async function PedidoPage({ searchParams }: { searchParams: Promi
       <details className="card tight acc">
         <summary><span className="acc-title"><b>Lo que no entra este mes</b><span className="muted">{res.excluidos.length} productos: stock suficiente, sin ventas, sin margen o sin presupuesto</span></span></summary>
         <div className="tbl-wrap">
-          <table className="compact">
+          <VerColumnas /><table className="compact mh-3 mh-4 mh-5 mh-6">
             <thead><tr><th>Producto</th><th className="num">Vendidas</th><th className="num">Vende/día</th><th className="num">Utilidad/pza</th><th className="num">% ganancia</th><th className="num">Stock total</th><th className="num">Alcanza</th><th>Motivo</th></tr></thead>
             <tbody>
               {res.excluidos.map((x) => (
@@ -266,7 +282,7 @@ export default async function PedidoPage({ searchParams }: { searchParams: Promi
         Cómo se corrige el ritmo: {haySnapshots
           ? "con la foto diaria de stock en Full se cuentan los días que cada talla estuvo en cero y se calcula piezas ÷ días con stock."
           : "la foto diaria de stock en Full empezó a guardarse hoy; mientras no haya 14 días de historia, una talla que hoy está en cero se considera agotada desde su última venta (piezas ÷ días con stock, máximo 3×). Cada semana la estimación será más exacta."}
-        {" "}La utilidad por pieza es la real del periodo (recibido − oro − piedra − insumos − publicidad de Product Ads de cada publicación). Temporadas: Buen Fin cuenta ×2, del 1 al 14 de febrero y Hot Sale ×1.5; si el periodo de historia incluyó alguna, se descuenta para no inflar el ritmo. El presupuesto se reparte primero a los {TOP_SELLERS} más vendidos y después a lo que más utilidad diaria deja y está por agotarse.
+        {" "}La utilidad por pieza es la real del periodo (recibido − oro − piedra − insumos − publicidad de Product Ads de cada publicación). Temporadas (comprobadas con las ventas del año pasado): Buen Fin ×2, 1 al 14 de febrero ×1.8, Hot Sale ×1.5, 1 al 24 de diciembre ×1.16 y 25 al 31 de diciembre ×0.55; si el periodo de historia incluyó alguna, se descuenta para no inflar el ritmo. El presupuesto se reparte primero a los {TOP_SELLERS} más vendidos y después a lo que más utilidad diaria deja y está por agotarse.
       </p>
     </>
   );
@@ -301,7 +317,7 @@ function FilaPedido({ x, dias }: { x: ProductoSugerido; dias: number }) {
         </span>
       </summary>
       <div className="tbl-wrap">
-        <table className="compact">
+        <VerColumnas /><table className="compact mh-3 mh-4 mh-5 mh-7 mh-9">
           <thead><tr><th>Color</th><th>Talla</th><th className="num">Vendidas {dias}d</th><th className="num">Días sin stock</th><th className="num">Vende/día</th><th className="num">En Full</th><th className="num">Tránsito</th><th className="num">Bodega</th><th className="num">Objetivo</th><th className="num">Pedir</th></tr></thead>
           <tbody>
             {x.variantes.filter((v) => v.piezas > 0 || v.sugerido > 0 || v.agotada).map((v) => (

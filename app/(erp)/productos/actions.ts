@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { volverConError } from "@/lib/errores";
 import { esBisuteria } from "@/lib/reporte";
 
 const numOrNull = (fd: FormData, k: string) => {
@@ -14,7 +15,7 @@ const numOrNull = (fd: FormData, k: string) => {
 
 export async function actualizarProducto(fd: FormData) {
   const id = Number(fd.get("id"));
-  if (!id) throw new Error("Producto inválido");
+  if (!id) volverConError("/productos", "Producto inválido");
   const proveedor = String(fd.get("proveedor") ?? "").trim() || "Argollas";
   const kilates = String(fd.get("kilates") ?? "").trim() || null;
   const category = String(fd.get("category") ?? "").trim() || null;
@@ -29,7 +30,7 @@ export async function actualizarProducto(fd: FormData) {
     stock_amazon: Math.round(numOrNull(fd, "stock_amazon") ?? 0),
     active: fd.get("active") === "on",
   }).eq("id", id);
-  if (error) throw new Error(error.message);
+  if (error) volverConError("/productos", error);
   revalidatePath("/productos");
   revalidatePath("/reporte");
   revalidatePath("/pedido");

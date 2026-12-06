@@ -3,11 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { volverConError } from "@/lib/errores";
 
 /** Guarda el precio del oro del mes por proveedor y kilataje. Campos: oro__<proveedor>__<kilates>. */
 export async function guardarOro(fd: FormData) {
   const mes = String(fd.get("mes") ?? "").slice(0, 10);
-  if (!/^\d{4}-\d{2}-01$/.test(mes)) throw new Error("Mes inválido");
+  if (!/^\d{4}-\d{2}-01$/.test(mes)) volverConError("/reporte", "Mes inválido");
   const filas: { mes: string; proveedor: string; kilates: string; precio: number; updated_at: string }[] = [];
   for (const [k, v] of fd.entries()) {
     if (!k.startsWith("oro__")) continue;
@@ -18,7 +19,7 @@ export async function guardarOro(fd: FormData) {
   const supabase = await createClient();
   if (filas.length) {
     const { error } = await supabase.from("gold_prices").upsert(filas, { onConflict: "mes,proveedor,kilates" });
-    if (error) throw new Error(error.message);
+    if (error) volverConError(`/reporte?mes=${mes}`, error);
   }
   revalidatePath("/reporte");
   revalidatePath("/pedido");
@@ -33,7 +34,7 @@ export async function agregarGasto(fd: FormData) {
   if (!/^\d{4}-\d{2}-01$/.test(mes) || !concepto || !(monto > 0)) redirect(`/reporte?mes=${mes}`);
   const supabase = await createClient();
   const { error } = await supabase.from("gastos_mensuales").insert({ mes, fecha: mes, concepto, monto, nota: String(fd.get("nota") ?? "").trim() || null });
-  if (error) throw new Error(error.message);
+  if (error) volverConError(`/reporte?mes=${mes}#gastos`, error);
   revalidatePath("/reporte");
   revalidatePath("/gastos");
   redirect(`/reporte?mes=${mes}#gastos`);

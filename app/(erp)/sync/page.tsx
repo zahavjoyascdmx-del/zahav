@@ -1,8 +1,10 @@
 import { createClient } from "@/lib/supabase/server";
+import { AvisoSync } from "@/components/AvisoSync";
 import { fechaHora } from "@/lib/format";
 import { remap, runSync } from "./actions";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const KINDS: [string, string][] = [
   ["incremental", "Órdenes recientes + stock Full + envíos + pagos"],
@@ -15,7 +17,8 @@ const KINDS: [string, string][] = [
   ["billing", "Facturación de ML · cargos del mes y anterior"],
 ];
 
-export default async function SyncPage() {
+export default async function SyncPage({ searchParams }: { searchParams: Promise<{ sync?: string }> }) {
+  const { sync } = await searchParams;
   const supabase = await createClient();
   const { data } = await supabase.from("sync_runs").select("*").order("id", { ascending: false }).limit(40);
   return (
@@ -26,6 +29,7 @@ export default async function SyncPage() {
           <div className="muted">Automática cada hora (órdenes y stock) y cada noche (publicaciones, visitas, publicidad y facturación de ML). Aquí puedes forzarla.</div>
         </div>
       </div>
+      <AvisoSync r={sync} />
       <div className="card" style={{ marginBottom: 14 }}>
         <div className="chips">
           {KINDS.map(([k, label]) => (
@@ -36,7 +40,7 @@ export default async function SyncPage() {
           ))}
           <form action={remap}><button className="btn secondary" type="submit">Re-mapear catálogo</button></form>
         </div>
-        <p className="muted" style={{ marginBottom: 0 }}>La corrida aparece abajo en unos segundos; recarga la página para ver el resultado.</p>
+        <p className="muted" style={{ marginBottom: 0 }}>Al tocar un botón la página espera el resultado (hasta un minuto) y te avisa si terminó o si sigue en proceso.</p>
       </div>
       <div className="card tight">
         <div className="tbl-wrap">
