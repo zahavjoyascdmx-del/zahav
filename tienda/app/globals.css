@@ -365,6 +365,8 @@ p { margin: 0 0 12px; }
   .barra-movil { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 35; background: rgba(255, 255, 255, 0.97); border-top: 1px solid var(--linea); padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); gap: 12px; align-items: center; }
   .barra-movil .boton { flex: 1; min-height: 48px; }
   body:has(.barra-movil) .flotante-wa { display: none; }
+  /* En el formulario de pago la burbuja de WhatsApp tapaba el total; WhatsApp sigue en el pie de página. */
+  body:has(.formulario-pago) .flotante-wa { display: none; }
   body:has(.barra-movil) .pie { padding-bottom: 100px; }
 }
 .aparece { animation: aparece 0.25s ease-out; }

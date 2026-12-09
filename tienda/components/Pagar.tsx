@@ -220,7 +220,7 @@ export default function Pagar({ cfg, cuenta }: Props) {
     );
 
   return (
-    <form className="dos-columnas" onSubmit={pagar} onChange={() => error && setError(null)} noValidate>
+    <form className="dos-columnas formulario-pago" onSubmit={pagar} onChange={() => error && setError(null)} noValidate>
       <div>
         {cambios.length > 0 && (
           <div className="aviso alerta" style={{ marginBottom: 16 }}>
