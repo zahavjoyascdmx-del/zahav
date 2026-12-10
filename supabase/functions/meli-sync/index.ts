@@ -378,12 +378,19 @@ async function syncOperations(stats: Json, errors: string[], budgetMs: number, b
     try {
       // deno-lint-ignore no-explicit-any
       const res: any[] = [];
-      let scroll: string | null = null;
-      for (let page = 0; page < 20; page++) {
-        const r = await opsGet(`/stock/fulfillment/operations/search?seller_id=${uid}&inventory_id=${inv}&date_from=${from}&date_to=${to}${scroll ? "&scroll=" + encodeURIComponent(scroll) : ""}`);
-        res.push(...(r?.results ?? []));
-        scroll = r?.paging?.scroll ?? null;
-        if (!scroll || !(r?.results ?? []).length || res.length >= Number(r?.paging?.total ?? 0)) break;
+      // ML no acepta rangos de más de 60 días: se consulta en ventanas de 59 días hasta llegar a hoy.
+      for (let ini = from; ini <= to; ini = addDays(ini, 60)) {
+        const fin = addDays(ini, 59) < to ? addDays(ini, 59) : to;
+        let scroll: string | null = null;
+        let n = 0;
+        for (let page = 0; page < 20; page++) {
+          const r = await opsGet(`/stock/fulfillment/operations/search?seller_id=${uid}&inventory_id=${inv}&date_from=${ini}&date_to=${fin}${scroll ? "&scroll=" + encodeURIComponent(scroll) : ""}`);
+          const got = r?.results ?? [];
+          res.push(...got);
+          n += got.length;
+          scroll = r?.paging?.scroll ?? null;
+          if (!scroll || !got.length || n >= Number(r?.paging?.total ?? 0)) break;
+        }
       }
       for (const op of res) {
         const refs: { type: string; value: string }[] = op.external_references ?? [];
