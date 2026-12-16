@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { fechaCorta, fechaHora, num } from "@/lib/format";
+import { TablaPorPaginas } from "@/components/TablaPorPaginas";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +24,7 @@ export default async function MovimientosPage() {
         </div>
       </div>
       <div className="card tight">
-        <div className="tbl-wrap">
+        <TablaPorPaginas><div className="tbl-wrap">
           <table>
             <thead><tr><th>Fecha</th><th>Producto</th><th>Color</th><th>Talla</th><th>Tipo</th><th className="num">Cambio</th><th>Nota</th><th>Quién</th></tr></thead>
             <tbody>
@@ -42,7 +43,7 @@ export default async function MovimientosPage() {
               ))}
             </tbody>
           </table>
-        </div>
+        </div></TablaPorPaginas>
       </div>
     </>
   );

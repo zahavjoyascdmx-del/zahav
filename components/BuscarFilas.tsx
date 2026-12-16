@@ -21,6 +21,8 @@ export function BuscarFilas({ tabla, placeholder = "Buscar…" }: { tabla: strin
       tr.style.display = ok ? "" : "none";
       if (ok) n++;
     }
+    // Avisa a TablaPorPaginas que hay búsqueda: entonces muestra todas las coincidencias, sin páginas.
+    document.getElementById(tabla)?.toggleAttribute("data-buscando", palabras.length > 0);
     setTotal(filas.length);
     setVisibles(palabras.length ? n : null);
   }, [q, tabla]);

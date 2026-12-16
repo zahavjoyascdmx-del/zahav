@@ -12,7 +12,16 @@ export const dynamic = "force-dynamic";
 
 type Prod = { id: number; name: string; category: string | null; kilates: string | null; proveedor: string; sort_order: number; cost_fixed: number | null };
 type Var = { id: number; product_id: number; color: string; talla: string };
-type MovStock = { variant_id: number; product_id: number; qty: number; created_at: string; note: string | null; created_by: string | null };
+type MovStock = { variant_id: number; product_id: number; qty: number; created_at: string; note: string | null; created_by: string | null; kind: string };
+
+/** Quién registró cada pieza de la compra: el equipo a mano, o el supervisor al encontrarla en Full o en un conteo. */
+type Origen = "mano" | "full" | "conteo";
+const origenDe = (r: MovStock): Origen => (r.kind === "conteo" || r.kind === "ajuste" ? "conteo" : r.created_by === "supervisor" ? "full" : "mano");
+const ORIGEN: Record<Origen, { label: string; cls: string }> = {
+  mano: { label: "A mano", cls: "ok" },
+  full: { label: "Supervisor, por Full", cls: "warn" },
+  conteo: { label: "Supervisor, por conteo", cls: "warn" },
+};
 
 const tallaNum = (t: string) => { const n = parseFloat(t.replace(/[^0-9.]/g, "")); return Number.isFinite(n) ? n : 999; };
 
@@ -28,7 +37,7 @@ export default async function CompraLlegadaPage({ params, searchParams }: { para
   const [prodsRes, recibidoRes] = await Promise.all([
     todos ? supabase.from("products").select("id,name,category,kilates,proveedor,sort_order,cost_fixed").eq("active", true)
       : supabase.from("products").select("id,name,category,kilates,proveedor,sort_order,cost_fixed").eq("active", true).eq("proveedor", proveedor),
-    supabase.from("stock_movements").select("variant_id,product_id,qty,created_at,note,created_by").eq("ref", `compra:${c.id}`).order("created_at"),
+    supabase.from("stock_movements").select("variant_id,product_id,qty,created_at,note,created_by,kind").eq("ref", `compra:${c.id}`).order("created_at"),
   ]);
   const prods = ((prodsRes.data ?? []) as Prod[]).sort((a, b) =>
     // primero los del mismo kilataje de la compra
@@ -43,7 +52,9 @@ export default async function CompraLlegadaPage({ params, searchParams }: { para
   const recibidoPorVar = new Map<number, number>();
   for (const r of recibidos) recibidoPorVar.set(r.variant_id, (recibidoPorVar.get(r.variant_id) ?? 0) + Number(r.qty));
   const totalRecibido = recibidos.reduce((a, r) => a + Number(r.qty), 0);
-  const llegadas = [...new Set(recibidos.map((r) => r.created_at.slice(0, 16)))];
+  const porOrigen: Record<Origen, number> = { mano: 0, full: 0, conteo: 0 };
+  for (const r of recibidos) porOrigen[origenDe(r)] += Number(r.qty);
+  const desglose = [porOrigen.mano && `${num(porOrigen.mano)} a mano`, porOrigen.full && `${num(porOrigen.full)} ya en Full`, porOrigen.conteo && `${num(porOrigen.conteo)} en conteos`].filter(Boolean).join(" · ");
   const est = estadoRecepcion(c);
   // Faltantes de envíos a Full de estas tallas (ya están en Full: al llegar no se quedan en bodega)
   const { data: faltRes } = await supabase.rpc("compra_faltantes_full", { p_compra_id: c.id });
@@ -60,11 +71,12 @@ export default async function CompraLlegadaPage({ params, searchParams }: { para
     <>
       <div className="page-head">
         <div>
-          <div className="muted"><Link href={`/gastos/proveedor/${c.proveedor_id}`}>← {proveedor}</Link></div>
-          <h1>Registrar llegada · compra #{c.id}</h1>
+          <div className="muted"><Link href="/compras">← Compras de mercancía</Link> · <Link href={`/gastos/proveedor/${c.proveedor_id}`}>{proveedor}</Link></div>
+          <h1>Compra #{c.id} · registrar llegada</h1>
           <div className="muted">
             {proveedor} · {fechaCorta(c.fecha)} · {mxn(c.monto)}{c.gramos ? ` · ${c.gramos} g` : ""}{c.kilates ? ` · ${c.kilates}` : ""}{c.concepto ? ` · ${c.concepto}` : ""}
           </div>
+          {c.nota && <div className="muted" style={{ marginTop: 4 }}>{c.nota}</div>}
         </div>
         {est && <span className={`tag ${RECEPCION[est].cls}`} style={{ alignSelf: "center" }}>{RECEPCION[est].label}</span>}
       </div>
@@ -74,7 +86,7 @@ export default async function CompraLlegadaPage({ params, searchParams }: { para
 
       <div className="card" style={{ marginBottom: 14 }}>
         <div className="kpi-row">
-          <div className="kpi"><div className="label">Piezas ya recibidas</div><div className="value">{num(totalRecibido)}</div><div className="sub">{llegadas.length ? `en ${llegadas.length} ${llegadas.length === 1 ? "llegada" : "llegadas"}` : "todavía ninguna"}</div></div>
+          <div className="kpi"><div className="label">Piezas ya recibidas</div><div className="value">{num(totalRecibido)}</div><div className="sub">{totalRecibido ? desglose : "todavía ninguna"}</div></div>
           <div className="kpi"><div className="label">Monto de la compra</div><div className="value">{mxn(c.monto)}</div><div className="sub">{c.forma_pago === "contado" ? "pagada de contado" : c.forma_pago === "credito" ? `a crédito${c.vence ? ` · vence ${fechaCorta(c.vence)}` : ""}` : ""}</div></div>
           {c.gramos ? <div className="kpi"><div className="label">Gramos</div><div className="value">{num(c.gramos)} g</div><div className="sub">{mxn(Number(c.monto) / Number(c.gramos))} por gramo</div></div> : null}
         </div>
@@ -112,14 +124,17 @@ export default async function CompraLlegadaPage({ params, searchParams }: { para
       {recibidos.length > 0 && (
         <div className="card tight" style={{ marginBottom: 14 }}>
           <h2 style={{ padding: "12px 16px 0" }}>Lo que ya llegó de esta compra</h2>
+          {(porOrigen.full > 0 || porOrigen.conteo > 0) && (
+            <p className="muted" style={{ padding: "4px 16px 0", margin: 0 }}>Las marcadas “Supervisor” no se registraron al llegar: el supervisor las encontró en los envíos a Full o en el conteo de bodega y las ligó a esta compra, sin mover el stock.</p>
+          )}
           <div className="tbl-wrap">
             <table className="compact">
-              <thead><tr><th>Cuándo</th><th>Producto</th><th>Talla</th><th className="num">Piezas</th></tr></thead>
+              <thead><tr><th>Cuándo</th><th>Producto</th><th>Talla</th><th className="num">Piezas</th><th>Cómo se registró</th></tr></thead>
               <tbody>
                 {recibidos.map((r, i) => {
                   const v = vars.find((x) => x.id === r.variant_id);
                   const p = prods.find((x) => x.id === r.product_id);
-                  return <tr key={i}><td>{fechaHora(r.created_at)}</td><td>{p?.name ?? `Producto ${r.product_id}`}</td><td>{v ? `${v.color ? v.color + " · " : ""}${v.talla}` : r.variant_id}</td><td className="num">{num(r.qty)}</td></tr>;
+                  return <tr key={i}><td>{fechaHora(r.created_at)}</td><td>{p?.name ?? `Producto ${r.product_id}`}</td><td>{v ? `${v.color ? v.color + " · " : ""}${v.talla}` : r.variant_id}</td><td className="num">{num(r.qty)}</td><td><span className={`tag ${ORIGEN[origenDe(r)].cls}`}>{ORIGEN[origenDe(r)].label}</span></td></tr>;
                 })}
               </tbody>
             </table>

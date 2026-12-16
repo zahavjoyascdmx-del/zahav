@@ -2,6 +2,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { fechaCorta, mxn, num } from "@/lib/format";
 import { BuscarFilas } from "@/components/BuscarFilas";
+import { TablaPorPaginas } from "@/components/TablaPorPaginas";
 
 export const dynamic = "force-dynamic";
 
@@ -80,7 +81,7 @@ export default async function RegresosPage() {
 
       <BuscarFilas tabla="regresos" placeholder="Buscar producto, publicación o estado…" />
       <div className="card tight">
-        <div className="tbl-wrap">
+        <TablaPorPaginas><div className="tbl-wrap">
           <table id="regresos">
             <thead><tr><th>Tipo</th><th>Fecha</th><th>Producto</th><th className="num">Piezas</th><th className="num">Precio de venta</th><th className="num">Costo</th><th>Estado</th><th>Referencia</th></tr></thead>
             <tbody>
@@ -102,7 +103,7 @@ export default async function RegresosPage() {
               })}
             </tbody>
           </table>
-        </div>
+        </div></TablaPorPaginas>
       </div>
     </>
   );

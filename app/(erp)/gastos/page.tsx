@@ -12,6 +12,7 @@ import { datosFormGasto } from "@/lib/gastos-datos";
 import { agregarRetiro, borrarGasto, borrarRetiro, confirmarGastos, crearProveedor, editarGasto, guardarRecurrente } from "./actions";
 import { FormCompra, type ProvForm } from "./FormCompra";
 import { FormPago } from "./FormPago";
+import { Pestanas } from "@/components/Pestanas";
 
 export const dynamic = "force-dynamic";
 
@@ -97,8 +98,11 @@ export default async function GastosPage({ searchParams }: { searchParams: Promi
       {ok && OK[ok] && <p className="aviso-ok" style={{ marginBottom: 14 }}>{OK[ok]}</p>}
       {error && ERR[error] && <p className="error" style={{ marginBottom: 14 }}>{ERR[error]}</p>}
 
+      <Pestanas pestanas={[
+        { clave: "gastos-del-mes", titulo: `Gastos de ${mesCorto}`, contenido: (
+          <>
       {/* ================================================================ GASTOS DEL MES */}
-      <div id="gastos" className="card" style={{ marginBottom: 14 }}>
+      <div id="gastos" className="card">
         <div style={{ display: "flex", gap: 12, alignItems: "baseline", flexWrap: "wrap" }}>
           <h2 style={{ margin: 0 }}>Gastos de {mesCorto}: {mxn(totalMes)}</h2>
           {totalPorConfirmar > 0 && <span className="tag warn">por confirmar {mxn(totalPorConfirmar)}</span>}
@@ -195,7 +199,10 @@ export default async function GastosPage({ searchParams }: { searchParams: Promi
           </div>
         </details>
       </div>
-
+          </>
+        ) },
+        { clave: "proveedores-y-compras", titulo: "Proveedores", cuenta: deuda > 0 ? mxn(deuda) : undefined, alerta: vencido > 0, contenido: (
+          <>
       {/* ================================================================ PROVEEDORES */}
       <AlertaCompras />
       <div className="card" style={{ marginBottom: 14 }}>
@@ -219,7 +226,7 @@ export default async function GastosPage({ searchParams }: { searchParams: Promi
         </>
       )}
 
-      <h2 id="proveedores" style={{ margin: "18px 0 10px" }}>Proveedores <span className="muted">· toca uno para ver su historial, abonar o registrar llegadas</span></h2>
+      <h2 id="proveedores" style={{ margin: "4px 0 10px" }}>Proveedores <span className="muted">· toca uno para ver su historial, abonar o registrar llegadas</span></h2>
       <div className="grid grid-3" style={{ marginBottom: 14 }}>
         {visibles.map(({ p, e, porRecibir, venceProximo: vp, comprasMes: cm, pagosMes: pm }) => (
           <Link key={p.id} href={`/gastos/proveedor/${p.id}`} className="card" style={{ display: "block", color: "inherit" }}>
@@ -252,6 +259,9 @@ export default async function GastosPage({ searchParams }: { searchParams: Promi
           <div style={{ gridColumn: "1 / -1" }}><BotonEnviar>Crear proveedor</BotonEnviar></div>
         </form>
       </details>
+          </>
+        ) },
+      ]} />
     </>
   );
 }

@@ -18,7 +18,7 @@ export async function AlertaCompras() {
       <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
         {filas.map((f) => (
           <li key={f.id}>
-            {f.proveedor} · {fechaCorta(f.fecha)} · {mxn(f.monto)}{f.gramos ? ` · ${f.gramos} g` : ""}{f.kilates ? ` ${f.kilates}` : ""} · hace {f.dias} días{" "}
+            Compra #{f.id} · {f.proveedor} · {fechaCorta(f.fecha)} · {mxn(f.monto)}{f.gramos ? ` · ${f.gramos} g` : ""}{f.kilates ? ` ${f.kilates}` : ""} · hace {f.dias} días{" "}
             <Link href={`/gastos/compra/${f.id}`} style={{ textDecoration: "underline", fontWeight: 600 }}>Registrar llegada</Link>
           </li>
         ))}

@@ -56,7 +56,7 @@ export default async function BodegaPage({ searchParams }: { searchParams: Promi
   // Compras sin recibir por proveedor (para sugerir registrar la llegada desde la compra).
   const compraPorProv = new Map<string, { id: number; texto: string }>();
   for (const c of (comprasRes.data ?? []) as { id: number; proveedor: string; fecha: string; monto: number }[]) {
-    if (!compraPorProv.has(c.proveedor)) compraPorProv.set(c.proveedor, { id: c.id, texto: `la compra a ${c.proveedor} del ${fechaCorta(c.fecha)} (${mxn(c.monto)})` });
+    if (!compraPorProv.has(c.proveedor)) compraPorProv.set(c.proveedor, { id: c.id, texto: `la compra #${c.id} a ${c.proveedor} del ${fechaCorta(c.fecha)} (${mxn(c.monto)})` });
   }
   // Piezas menores (baratas): siguen en bodega pero no cuentan en el total ni en el valor.
   const menores = new Set(((prods.data ?? []) as Producto[]).filter((p) => p.pieza_menor).map((p) => p.id));

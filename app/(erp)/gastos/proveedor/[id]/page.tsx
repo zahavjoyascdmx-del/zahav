@@ -124,7 +124,7 @@ export default async function ProveedorPage({ params, searchParams }: { params: 
             return (
               <div key={m.id} style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", padding: "8px 0", borderTop: "1px solid var(--line)" }}>
                 <span style={{ flex: "1 1 220px" }}>
-                  <b>{fechaCorta(m.fecha)} · {mxn(m.monto)}</b>{m.gramos ? ` · ${num(m.gramos)} g` : ""}{m.kilates ? ` ${m.kilates}` : ""}
+                  <b>Compra #{m.id} · {fechaCorta(m.fecha)} · {mxn(m.monto)}</b>{m.gramos ? ` · ${num(m.gramos)} g` : ""}{m.kilates ? ` ${m.kilates}` : ""}
                   <span className="muted"> · {m.concepto ?? "sin concepto"}</span>
                   {piezas.get(m.id) ? <span className="muted"> · ya llegaron {num(piezas.get(m.id) ?? 0)} pzas</span> : null}
                 </span>
@@ -158,7 +158,7 @@ export default async function ProveedorPage({ params, searchParams }: { params: 
             <div key={m.id} style={{ padding: "10px 16px", borderTop: "1px solid var(--line)" }}>
               <div style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap" }}>
                 <span className="muted" style={{ minWidth: 70 }}>{fechaCorta(m.fecha)}</span>
-                <span className={`tag ${m.tipo === "compra" ? "warn" : "ok"}`}>{m.tipo === "compra" ? (m.forma_pago === "contado" ? "Compra de contado" : "Compra") : "Pago"}</span>
+                <span className={`tag ${m.tipo === "compra" ? "warn" : "ok"}`}>{m.tipo === "compra" ? `${m.forma_pago === "contado" ? "Compra de contado" : "Compra"} #${m.id}` : "Pago"}</span>
                 <b style={{ marginLeft: "auto" }}>{m.tipo === "compra" ? "+" : "−"}{mxn(m.monto)}</b>
               </div>
               <div style={{ marginTop: 4 }}>

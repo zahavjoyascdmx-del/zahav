@@ -5,6 +5,7 @@ import { Confirmar } from "@/components/Confirmar";
 import { createClient } from "@/lib/supabase/server";
 import { fechaCorta, mxn, num, todayCdmx } from "@/lib/format";
 import { agregarLiquidacion, liquidarSugerido, posponerLiquidacion, quitarLiquidacion } from "./actions";
+import { Pestanas } from "@/components/Pestanas";
 
 export const dynamic = "force-dynamic";
 
@@ -91,7 +92,10 @@ export default async function PreciosPage({ searchParams }: { searchParams: Prom
         <div className="kpi"><div className="label">ML está pagando menos</div><div className="value">{num(cae.length)}</div><div className="sub">lo pagado en reventa las últimas 3 semanas bajó más de 3% contra el periodo</div></div>
       </div>
 
-      <div className="card tight" style={{ marginTop: 14 }}>
+      <div style={{ marginTop: 14 }}>
+      <Pestanas pestanas={[
+        { clave: "margen", titulo: "Margen por producto", contenido: (
+      <div className="card tight">
         <div className="tbl-wrap">
           <table className="compact">
             <thead>
@@ -142,9 +146,9 @@ export default async function PreciosPage({ searchParams }: { searchParams: Prom
           </table>
         </div>
       </div>
-
-
-      <div className="card tight" id="liquidacion-sugerida" style={{ marginTop: 14 }}>
+        ) },
+        { clave: "para-liquidar", titulo: "Para liquidar", cuenta: aLiquidar.length, alerta: aLiquidar.length > 0, contenido: (
+      <div className="card tight" id="liquidacion-sugerida">
         <h2>Para poner en liquidación <span className="muted">· vendieron menos del {liqPct}% de su stock en {liqDias} días, o tienen más de {mxn(DINERO_CARO)} parados con más de {DIAS_VENTA_CARO} días de venta</span></h2>
         <p className="muted" style={{ margin: "0 0 8px" }}>
           % vendido = piezas vendidas en {liqDias} días ÷ (vendidas + stock de hoy en Full, tránsito y bodega). Menos de {liqPct}% en {liqDias} días quiere decir que, a ese ritmo, tienes stock para más de {Math.round((liqDias / 30) * (100 - liqPct) / liqPct)} meses.
@@ -183,8 +187,8 @@ export default async function PreciosPage({ searchParams }: { searchParams: Prom
           <p className="muted" style={{ marginTop: 8 }}>Pospuestos: {pospuestas.map((s) => `${s.producto}${s.color ? ` ${s.color}` : ""} (hasta ${fechaCorta(s.pospuesta_hasta!)})`).join(", ")}.</p>
         )}
       </div>
-
-      <div className="grid grid-2" style={{ marginTop: 14 }}>
+        ) },
+        { clave: "en-liquidacion", titulo: "En liquidación", cuenta: reglas.length, contenido: (
         <div className="card">
           <h2>Productos en liquidación <span className="muted">· solo se les pide {objetivoLiq.toFixed(2)}×</span></h2>
           {reglas.length === 0 ? <p className="muted">Ninguno.</p> : (
@@ -204,6 +208,8 @@ export default async function PreciosPage({ searchParams }: { searchParams: Prom
             <button className="btn" type="submit" style={{ alignSelf: "end" }}>Agregar</button>
           </form>
         </div>
+        ) },
+        { clave: "como-ajustar", titulo: "Cómo ajustarlo en ML", contenido: (
         <div className="card">
           <h2>Cómo ajustarlo en Mercado Libre</h2>
           <ul>
@@ -213,6 +219,8 @@ export default async function PreciosPage({ searchParams }: { searchParams: Prom
             <li>Los márgenes son antes de publicidad, cargos de Full, insumos y gastos fijos. El costo usa el oro de hoy: captura el precio del oro del mes para que sea exacto.</li>
           </ul>
         </div>
+        ) },
+      ]} />
       </div>
     </>
   );

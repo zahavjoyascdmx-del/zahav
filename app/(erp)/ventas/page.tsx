@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { VerColumnas } from "@/components/VerColumnas";
+import { Pestanas } from "@/components/Pestanas";
 import { createClient } from "@/lib/supabase/server";
 import { addDays, fechaCorta, mxn, num, todayCdmx } from "@/lib/format";
+import { TablaPorPaginas } from "@/components/TablaPorPaginas";
 
 export const dynamic = "force-dynamic";
 
@@ -83,7 +85,10 @@ export default async function VentasPage({ searchParams }: { searchParams: Promi
         </div>
       </div>
 
-      <div className="card tight" style={{ marginTop: 14 }}>
+      <div style={{ marginTop: 14 }}>
+      <Pestanas pestanas={[
+        { clave: "por-mes", titulo: "Por mes", cuenta: listaMeses.length, contenido: (
+      <div className="card tight">
         <h2>Por mes · venta contra lo que te depositaron</h2>
         <p className="muted" style={{ marginTop: 0 }}>
           Con la reventa, ML cobra menos al comprador pero no te quita comisión ni retenciones: la venta baja más que el depósito. Compara por lo depositado.
@@ -118,11 +123,11 @@ export default async function VentasPage({ searchParams }: { searchParams: Promi
           “Cobrado y devuelto”: el comprador pagó y después se canceló o devolvió (entre paréntesis, órdenes); no cuenta en la venta.
         </p>
       </div>
-
-      <div className="grid grid-2" style={{ marginTop: 14 }}>
+        ) },
+        { clave: "por-producto", titulo: "Por producto", cuenta: ((prods.data ?? []) as unknown[]).length, contenido: (
         <div className="card tight">
           <h2>Por producto</h2>
-          <div className="tbl-wrap">
+          <TablaPorPaginas><div className="tbl-wrap">
             <table>
               <thead><tr><th>Producto</th><th className="num">Piezas</th><th className="num">Venta</th><th className="num">% del total</th></tr></thead>
               <tbody>
@@ -136,11 +141,13 @@ export default async function VentasPage({ searchParams }: { searchParams: Promi
                 ))}
               </tbody>
             </table>
-          </div>
+          </div></TablaPorPaginas>
         </div>
+        ) },
+        { clave: "por-dia", titulo: "Por día", cuenta: ((porDia.data ?? []) as unknown[]).length, contenido: (
         <div className="card tight">
           <h2>Por día</h2>
-          <div className="tbl-wrap">
+          <TablaPorPaginas><div className="tbl-wrap">
             <VerColumnas /><table className="mh-2 mh-5 mh-6 mh-7">
               <thead><tr><th>Día</th><th className="num">Órdenes</th><th className="num">Piezas</th><th className="num">Venta</th><th className="num">Comisión</th><th className="num">IVA</th><th className="num">ISR</th><th className="num">Depositado</th><th className="num">Cobrado y devuelto</th></tr></thead>
               <tbody>
@@ -159,8 +166,10 @@ export default async function VentasPage({ searchParams }: { searchParams: Promi
                 ))}
               </tbody>
             </table>
-          </div>
+          </div></TablaPorPaginas>
         </div>
+        ) },
+      ]} />
       </div>
     </>
   );

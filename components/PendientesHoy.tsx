@@ -43,7 +43,7 @@ export async function PendientesHoy() {
 
   // 1) Compras sin entrada a bodega
   for (const c of (sinRecibir.data ?? []) as { id: number; proveedor: string; fecha: string; monto: number; dias: number }[]) {
-    items.push({ key: `c${c.id}`, urgente: true, texto: `Registrar la llegada de la compra a ${c.proveedor} (${mxn(c.monto)})`, detalle: `comprada el ${fechaCorta(c.fecha)}, hace ${c.dias} días, y todavía sin entrada a bodega`, href: `/gastos/compra/${c.id}`, accion: "Registrar llegada" });
+    items.push({ key: `c${c.id}`, urgente: true, texto: `Registrar la llegada de la compra #${c.id} a ${c.proveedor} (${mxn(c.monto)})`, detalle: `comprada el ${fechaCorta(c.fecha)}, hace ${c.dias} días, y todavía sin entrada a bodega`, href: `/gastos/compra/${c.id}`, accion: "Registrar llegada" });
   }
 
   // 2) Pagos a proveedor vencidos o que vencen en 7 días
