@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
 
 type Grupo = { titulo: string; links: { href: string; label: string }[] };
 
@@ -30,28 +29,6 @@ export function Nav() {
           ))}
         </div>
       ))}
-    </>
-  );
-}
-
-/** Menú del celular: arriba los 5 grupos; abajo las páginas del grupo elegido. */
-export function NavCelular() {
-  const path = usePathname();
-  const actual = GRUPOS.find((g) => g.links.some((l) => activo(path, l.href)))?.titulo ?? "Hoy";
-  const [abierto, setAbierto] = useState<string | null>(null);
-  const grupo = GRUPOS.find((g) => g.titulo === (abierto ?? actual)) ?? GRUPOS[0];
-  return (
-    <>
-      <nav className="topnav grupos">
-        {GRUPOS.map((g) => (
-          <button key={g.titulo} type="button" className={g.titulo === grupo.titulo ? "active" : ""} onClick={() => setAbierto(g.titulo)}>{g.titulo}</button>
-        ))}
-      </nav>
-      <nav className="topnav">
-        {grupo.links.map((l) => (
-          <Link key={l.href} href={l.href} prefetch={false} className={activo(path, l.href) ? "active" : ""} onClick={() => setAbierto(null)}>{l.label}</Link>
-        ))}
-      </nav>
     </>
   );
 }
