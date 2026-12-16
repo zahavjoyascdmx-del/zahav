@@ -13,7 +13,7 @@ export default async function ErpLayout({ children }: { children: ReactNode }) {
   return (
     <div className="shell">
       <aside className="side">
-        <div className="brand"><Logo width={160} light /><small>ERP · JOYAS CDMX</small></div>
+        <div className="brand"><Logo width={160} /><small>ERP · JOYAS CDMX</small></div>
         <Nav />
         <div className="spacer" />
         <div className="user">{email}</div>
