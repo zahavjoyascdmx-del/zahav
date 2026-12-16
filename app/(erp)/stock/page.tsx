@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { VerColumnas } from "@/components/VerColumnas";
+import { Pestanas } from "@/components/Pestanas";
 import { fechaCorta, mxn, num } from "@/lib/format";
 import type { PublicidadSinStock } from "@/components/AlertaPublicidad";
 import type { TallasAgotadas } from "@/components/AlertaTallasPublicidad";
@@ -124,68 +125,9 @@ export default async function StockPage() {
         </div>
       </div>
 
-      {publicidad.length > 0 && (
-        <div className="card" id="publicidad" style={{ marginBottom: 14 }}>
-          <h2 style={{ margin: "0 0 4px" }}>Publicidad sin stock en Full</h2>
-          <div className="muted" style={{ marginBottom: 10 }}>
-            Anuncios en campañas activas cuya publicación ya no tiene piezas en Full (agotadas en los últimos 14 días). Si el anuncio está
-            {" "}<b>suspendido por ML</b> no está gastando, pero se vuelve a encender solo cuando llegue stock; si está <b>activo</b> puede seguir gastando.
-            Apágalo en Mercado Libre → Publicidad. Cuando lo pauses o vuelva a haber piezas, desaparece de aquí.
-          </div>
-          <div className="tbl-wrap">
-            <VerColumnas /><table className="mh-2 mh-3 mh-5 mh-6">
-              <thead><tr><th>Publicación</th><th>Campaña</th><th>Anuncio</th><th>Agotado desde</th><th className="num">En camino</th><th className="num">Gasto 7 días</th><th>Qué hacer</th></tr></thead>
-              <tbody>
-                {publicidad.map((p) => (
-                  <tr key={p.item_id}>
-                    <td>{p.permalink ? <a href={p.permalink} target="_blank" rel="noreferrer">{p.title}</a> : p.title}<div className="muted" style={{ fontSize: 12 }}>{p.item_id}</div></td>
-                    <td>{p.campaign_name}</td>
-                    <td>{p.ad_status === "active" ? <span className="tag bad">activo · puede gastar</span> : <span className="tag warn">suspendido por ML</span>}</td>
-                    <td>{p.agotado_desde ? fechaCorta(p.agotado_desde) : "hace tiempo"}</td>
-                    <td className="num">{num(p.en_transito)}</td>
-                    <td className="num">{mxn(p.gasto_7d)}</td>
-                    <td>
-                      {p.campana_sin_stock ? <b>Pausar la campaña completa (ninguna publicación tiene piezas)</b>
-                        : p.en_transito > 0 ? `Llegan ${num(p.en_transito)}: puedes dejarlo encendido`
-                        : "Pausar este anuncio"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {tallasAgotadas.length > 0 && (
-        <div className="card" id="tallas-publicidad" style={{ marginBottom: 14 }}>
-          <h2 style={{ margin: "0 0 4px" }}>Tallas agotadas con publicidad activa</h2>
-          <div className="muted" style={{ marginBottom: 10 }}>
-            La publicación sigue activa (quedan otras tallas), así que ML no frena el anuncio: la gente llega, no encuentra su talla y el clic se paga igual.
-            Aparecen las que en los últimos 60 días vendieron al menos el {num(tallasAgotadas[0].umbral)}% de sus piezas en tallas que hoy tienen 0 en Full.
-            Resurte esas tallas, o baja el presupuesto / pausa el anuncio mientras llegan.
-          </div>
-          <div className="tbl-wrap">
-            <VerColumnas /><table className="mh-2 mh-5 mh-6">
-              <thead><tr><th>Publicación</th><th>Campaña</th><th className="num">% de ventas agotado</th><th>Tallas agotadas que se venden (piezas vendidas)</th><th className="num">En camino</th><th className="num">Gasto 7 días</th></tr></thead>
-              <tbody>
-                {tallasAgotadas.map((t) => (
-                  <tr key={t.item_id}>
-                    <td>{t.permalink ? <a href={t.permalink} target="_blank" rel="noreferrer">{t.title}</a> : t.title}<div className="muted" style={{ fontSize: 12 }}>{num(t.tallas_agotadas)} de {num(t.tallas)} tallas en 0 · quedan {num(t.disponible)} pzas</div></td>
-                    <td>{t.campaign_name}</td>
-                    <td className="num"><span className={`tag ${Number(t.pct) >= 70 ? "bad" : "warn"}`}>{num(t.pct)}%</span><div className="muted" style={{ fontSize: 12 }}>{num(t.vendidas_agotadas)} de {num(t.vendidas)} pzas</div></td>
-                    <td>{t.agotadas_que_venden ?? "—"}</td>
-                    <td className="num">{num(t.en_transito_agotadas)}</td>
-                    <td className="num">{mxn(t.gasto_7d)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      <h2 style={{ margin: "18px 0 8px" }}>Mercado Libre Full</h2>
+      <Pestanas pestanas={[
+        { clave: "full", titulo: "Mercado Libre Full", cuenta: groups.length, contenido: (
+          <>
       {groups.map((g) => (
         <details key={g.itemId} className="card tight acc" open={g.ceros > 0}>
           <summary>
@@ -220,10 +162,11 @@ export default async function StockPage() {
           </div>
         </details>
       ))}
-
-      {otros.length > 0 && (
+          </>
+        ) },
+        { clave: "fuera-de-full", titulo: "Fuera de Full", cuenta: otros.length, contenido: otros.length > 0 && (
         <>
-          <h2 style={{ margin: "22px 0 8px" }}>Fuera de Full <span className="muted">· stock publicado, lo envías tú</span></h2>
+          <p className="muted" style={{ margin: "0 0 10px" }}>Stock publicado fuera de Full: lo envías tú.</p>
           {otros.map((i) => (
             <details key={i.item_id} className="card tight acc">
               <summary>
@@ -248,7 +191,67 @@ export default async function StockPage() {
             </details>
           ))}
         </>
-      )}
+        ) },
+        { clave: "publicidad-sin-stock", titulo: "Publicidad sin stock", cuenta: publicidad.length, alerta: true, contenido: publicidad.length > 0 && (
+        <div className="card" id="publicidad" >
+          <h2 style={{ margin: "0 0 4px" }}>Publicidad sin stock en Full</h2>
+          <div className="muted" style={{ marginBottom: 10 }}>
+            Anuncios en campañas activas cuya publicación ya no tiene piezas en Full (agotadas en los últimos 14 días). Si el anuncio está
+            {" "}<b>suspendido por ML</b> no está gastando, pero se vuelve a encender solo cuando llegue stock; si está <b>activo</b> puede seguir gastando.
+            Apágalo en Mercado Libre → Publicidad. Cuando lo pauses o vuelva a haber piezas, desaparece de aquí.
+          </div>
+          <div className="tbl-wrap">
+            <VerColumnas /><table className="mh-2 mh-3 mh-5 mh-6">
+              <thead><tr><th>Publicación</th><th>Campaña</th><th>Anuncio</th><th>Agotado desde</th><th className="num">En camino</th><th className="num">Gasto 7 días</th><th>Qué hacer</th></tr></thead>
+              <tbody>
+                {publicidad.map((p) => (
+                  <tr key={p.item_id}>
+                    <td>{p.permalink ? <a href={p.permalink} target="_blank" rel="noreferrer">{p.title}</a> : p.title}<div className="muted" style={{ fontSize: 12 }}>{p.item_id}</div></td>
+                    <td>{p.campaign_name}</td>
+                    <td>{p.ad_status === "active" ? <span className="tag bad">activo · puede gastar</span> : <span className="tag warn">suspendido por ML</span>}</td>
+                    <td>{p.agotado_desde ? fechaCorta(p.agotado_desde) : "hace tiempo"}</td>
+                    <td className="num">{num(p.en_transito)}</td>
+                    <td className="num">{mxn(p.gasto_7d)}</td>
+                    <td>
+                      {p.campana_sin_stock ? <b>Pausar la campaña completa (ninguna publicación tiene piezas)</b>
+                        : p.en_transito > 0 ? `Llegan ${num(p.en_transito)}: puedes dejarlo encendido`
+                        : "Pausar este anuncio"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        ) },
+        { clave: "tallas-con-publicidad", titulo: "Tallas agotadas con publicidad", cuenta: tallasAgotadas.length, alerta: true, contenido: tallasAgotadas.length > 0 && (
+        <div className="card" id="tallas-publicidad" >
+          <h2 style={{ margin: "0 0 4px" }}>Tallas agotadas con publicidad activa</h2>
+          <div className="muted" style={{ marginBottom: 10 }}>
+            La publicación sigue activa (quedan otras tallas), así que ML no frena el anuncio: la gente llega, no encuentra su talla y el clic se paga igual.
+            Aparecen las que en los últimos 60 días vendieron al menos el {num(tallasAgotadas[0].umbral)}% de sus piezas en tallas que hoy tienen 0 en Full.
+            Resurte esas tallas, o baja el presupuesto / pausa el anuncio mientras llegan.
+          </div>
+          <div className="tbl-wrap">
+            <VerColumnas /><table className="mh-2 mh-5 mh-6">
+              <thead><tr><th>Publicación</th><th>Campaña</th><th className="num">% de ventas agotado</th><th>Tallas agotadas que se venden (piezas vendidas)</th><th className="num">En camino</th><th className="num">Gasto 7 días</th></tr></thead>
+              <tbody>
+                {tallasAgotadas.map((t) => (
+                  <tr key={t.item_id}>
+                    <td>{t.permalink ? <a href={t.permalink} target="_blank" rel="noreferrer">{t.title}</a> : t.title}<div className="muted" style={{ fontSize: 12 }}>{num(t.tallas_agotadas)} de {num(t.tallas)} tallas en 0 · quedan {num(t.disponible)} pzas</div></td>
+                    <td>{t.campaign_name}</td>
+                    <td className="num"><span className={`tag ${Number(t.pct) >= 70 ? "bad" : "warn"}`}>{num(t.pct)}%</span><div className="muted" style={{ fontSize: 12 }}>{num(t.vendidas_agotadas)} de {num(t.vendidas)} pzas</div></td>
+                    <td>{t.agotadas_que_venden ?? "—"}</td>
+                    <td className="num">{num(t.en_transito_agotadas)}</td>
+                    <td className="num">{mxn(t.gasto_7d)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        ) },
+      ]} />
     </>
   );
 }

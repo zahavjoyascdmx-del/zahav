@@ -5,6 +5,7 @@ import { CANALES, ESTADOS, METODOS, detalleTexto, diasAtraso, folio, piezaTexto,
 import { BuscarFilas } from "@/components/BuscarFilas";
 import { CostoSugerido, type PrecioOro, type ProdCosto } from "@/components/CostoSugerido";
 import { crearVentaDirecta } from "./actions";
+import { TablaPorPaginas } from "@/components/TablaPorPaginas";
 
 export const dynamic = "force-dynamic";
 
@@ -166,7 +167,7 @@ export default async function DirectasPage({ searchParams }: { searchParams: Pro
 
       <BuscarFilas tabla="pedidos" placeholder="Buscar folio, cliente, pieza…" />
       <div className="card tight">
-        <div className="tbl-wrap">
+        <TablaPorPaginas><div className="tbl-wrap">
           <table id="pedidos">
             <thead><tr><th>Folio</th><th>Fecha</th><th>Cliente</th><th>Pieza</th><th className="num">Total</th><th className="num">Pagado</th><th className="num">Saldo</th><th>Entrega</th><th>Estado</th></tr></thead>
             <tbody>
@@ -190,7 +191,7 @@ export default async function DirectasPage({ searchParams }: { searchParams: Pro
               })}
             </tbody>
           </table>
-        </div>
+        </div></TablaPorPaginas>
       </div>
     </>
   );

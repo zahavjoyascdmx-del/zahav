@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { addDays, mxn, num, todayCdmx } from "@/lib/format";
 import { BuscarFilas } from "@/components/BuscarFilas";
 import { ligarProducto } from "./actions";
+import { TablaPorPaginas } from "@/components/TablaPorPaginas";
 
 export const dynamic = "force-dynamic";
 
@@ -46,7 +47,7 @@ export default async function PublicacionesPage({ searchParams }: { searchParams
       <datalist id="productos">{((prods.data ?? []) as { name: string }[]).map((p) => <option key={p.name} value={p.name} />)}</datalist>
       <BuscarFilas tabla="publicaciones" placeholder="Buscar título, producto, MLM, estado…" />
       <div className="card tight">
-        <div className="tbl-wrap">
+        <TablaPorPaginas><div className="tbl-wrap">
           <table id="publicaciones">
             <thead><tr><th>Publicación</th><th>Producto</th><th>Estado</th><th>Modo</th><th>Logística</th><th className="num">Precio</th><th className="num">Stock pub.</th><th className="num">Visitas 30d</th></tr></thead>
             <tbody>
@@ -72,7 +73,7 @@ export default async function PublicacionesPage({ searchParams }: { searchParams
               ))}
             </tbody>
           </table>
-        </div>
+        </div></TablaPorPaginas>
       </div>
     </>
   );

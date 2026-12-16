@@ -3,6 +3,7 @@ import { addDays, fechaCorta, num, todayCdmx } from "@/lib/format";
 import Link from "next/link";
 import { BotonConfirmar } from "@/components/BotonConfirmar";
 import { agregarMovimiento, aplicarFullPendiente, borrarMovimiento, guardarConteo, guardarEmpaques } from "./actions";
+import { Pestanas } from "@/components/Pestanas";
 
 export const dynamic = "force-dynamic";
 
@@ -102,7 +103,9 @@ export default async function InsumosPage({ searchParams }: { searchParams: Prom
         </p>
       )}
 
-      <div className="card tight" style={{ marginBottom: 14 }}>
+      <Pestanas inicial={ok === "empaques" ? "empaques-por-producto" : undefined} pestanas={[
+        { clave: "existencias", titulo: "Existencias", contenido: (
+      <div className="card tight">
         <div className="tbl-wrap">
           <table>
             <thead><tr>
@@ -132,8 +135,9 @@ export default async function InsumosPage({ searchParams }: { searchParams: Prom
           </table>
         </div>
       </div>
-
-      <div id="movimientos" className="card" style={{ marginBottom: 14 }}>
+        ) },
+        { clave: "registrar", titulo: "Compras y ajustes", contenido: (
+      <div id="movimientos" className="card">
         <h2>Registrar compra, devolución o ajuste</h2>
         <form action={agregarMovimiento} className="form-grid" style={{ marginBottom: 14 }}>
           <label>Fecha<input type="date" name="fecha" defaultValue={hoy} max={hoy} required /></label>
@@ -171,8 +175,9 @@ export default async function InsumosPage({ searchParams }: { searchParams: Prom
           </table>
         </div>
       </div>
-
-      <details className="card acc" style={{ marginBottom: 14 }}>
+        ) },
+        { clave: "conteo", titulo: "Conteo y mínimos", contenido: (
+      <details className="card acc" open>
         <summary><span className="acc-title"><b>Nuevo conteo y mínimos</b><span className="muted">si vuelves a contar tus cajas, cambia la fecha y el conteo; solo cuenta lo posterior</span></span></summary>
         <form action={guardarConteo} style={{ padding: "0 16px 16px" }}>
           <div className="form-grid" style={{ marginBottom: 12 }}>
@@ -198,8 +203,9 @@ export default async function InsumosPage({ searchParams }: { searchParams: Prom
           <button className="btn" type="submit" style={{ marginTop: 12 }}>Guardar conteo</button>
         </form>
       </details>
-
-      <details id="empaques" className="card acc" style={{ marginBottom: 14 }} open={ok === "empaques" || sinEmpaque.length > 0}>
+        ) },
+        { clave: "empaques-por-producto", titulo: "Empaque por producto", cuenta: sinEmpaque.length || undefined, alerta: sinEmpaque.length > 0, contenido: (
+      <details id="empaques" className="card acc" open>
         <summary><span className="acc-title"><b>Qué empaque lleva cada producto</b><span className="muted">{productos.filter((p) => !p.insumo_id).length} productos sin empaque</span></span></summary>
         <form action={guardarEmpaques} style={{ padding: "0 16px 16px" }}>
           <div className="tbl-wrap">
@@ -222,6 +228,8 @@ export default async function InsumosPage({ searchParams }: { searchParams: Prom
           <button className="btn" type="submit" style={{ marginTop: 12 }}>Guardar empaques</button>
         </form>
       </details>
+        ) },
+      ]} />
     </>
   );
 }

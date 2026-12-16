@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { VerColumnas } from "@/components/VerColumnas";
+import { Pestanas } from "@/components/Pestanas";
 import { createClient } from "@/lib/supabase/server";
 import { addDays, dec1, fechaCorta, mxn, num, pct, todayCdmx } from "@/lib/format";
 import { BISUTERIA, calcularFila, esBisuteria, listaMeses, recalcularIndicadores, sugerirPedido, temporadasEn, COBERTURA_TOP, TOP_SELLERS, type FilaCalculada, type FilaReporte, type ProductoSugerido, type VarianteSugerida, type VarianteVenta } from "@/lib/reporte";
@@ -156,7 +157,7 @@ export default async function PedidoPage({ searchParams }: { searchParams: Promi
             {" "}{COBERTURAS.filter((c) => c !== cobertura).map((c) => <Link key={c} href={q({ cob: c })} className="chip" style={{ marginLeft: 6 }}>{c} días</Link>)}
           </p>
         )}
-        <form method="get" className="inline" style={{ marginTop: 12 }}>
+        <form method="get" className="inline" style={{ marginTop: 12, flexWrap: "wrap" }}>
           <input type="hidden" name="dias" value={dias} />
           {cobertura !== coberturaCfg && <input type="hidden" name="cob" value={cobertura} />}
           <span className="muted">Probar con otro presupuesto:</span>
@@ -166,8 +167,16 @@ export default async function PedidoPage({ searchParams }: { searchParams: Promi
         </form>
       </div>
 
-      {tops.length > 0 && (
-        <div className="card tight" style={{ marginBottom: 14 }}>
+      <Pestanas inicial="pedido-sugerido" pestanas={[
+        { clave: "pedido-sugerido", titulo: "Pedido sugerido", cuenta: res.productos.length, contenido: (
+      <div className="card tight">
+        <h2>Pedido sugerido <span className="muted">· ordenado por utilidad diaria en juego; abre cada producto para ver tallas</span></h2>
+        {res.productos.length === 0 && <p className="muted" style={{ padding: "0 18px 16px" }}>Con este presupuesto no alcanza para reponer nada, o no hay faltantes. Prueba con otro monto arriba.</p>}
+        {res.productos.map((x) => <FilaPedido key={x.fila.product_id} x={x} dias={dias} />)}
+      </div>
+        ) },
+        { clave: "top-sellers", titulo: "Top sellers", cuenta: tops.length, contenido: tops.length > 0 && (
+        <div className="card tight">
           <h2>Top sellers <span className="muted">· tus {TOP_SELLERS} combinaciones de producto y color más vendidas: se cubren {coberturaTop} días de venta{temporadas.length > 0 ? ` (con ${temporadas.map((t) => `${t.nombre} ×${t.factor}`).join(", ")})` : ""} y reciben presupuesto antes que todo lo demás</span></h2>
           <div className="tbl-wrap">
             <VerColumnas /><table className="compact mh-3 mh-4 mh-7 mh-8 mh-10">
@@ -196,10 +205,9 @@ export default async function PedidoPage({ searchParams }: { searchParams: Promi
           </div>
           <p className="muted" style={{ padding: "8px 18px" }}>Las tallas se calculan una por una: si sobran piezas en una talla no cubren otra que se está acabando. Solo cuenta el color top seller: los otros colores del mismo producto se piden con la cobertura normal ({cobertura} días) y después de los top sellers, en el pedido sugerido de abajo. Lo que tienes en bodega ya está descontado; si la talla está en cero en Full pero hay en bodega, aparece en &quot;Mandar a Full&quot; en vez de pedirse.</p>
         </div>
-      )}
-
-      {perdiendo.length > 0 && (
-        <div className="card pendiente" style={{ marginBottom: 14 }}>
+        ) },
+        { clave: "ventas-perdidas", titulo: "Ventas perdidas", cuenta: perdiendo.length, alerta: true, contenido: perdiendo.length > 0 && (
+        <div className="card pendiente">
           <h2>Ventas que estás perdiendo por tallas agotadas <span className="muted">· aprox. {mxn(utilidadDiariaPerdida * 30)} de utilidad al mes</span></h2>
           <div className="tbl-wrap">
             <VerColumnas /><table className="compact mh-2 mh-4 mh-5 mh-6 mh-7">
@@ -221,16 +229,9 @@ export default async function PedidoPage({ searchParams }: { searchParams: Promi
             </table>
           </div>
         </div>
-      )}
-
-      <div className="card tight" style={{ marginBottom: 14 }}>
-        <h2>Pedido sugerido <span className="muted">· ordenado por utilidad diaria en juego; abre cada producto para ver tallas</span></h2>
-        {res.productos.length === 0 && <p className="muted" style={{ padding: "0 18px 16px" }}>Con este presupuesto no alcanza para reponer nada, o no hay faltantes. Prueba con otro monto arriba.</p>}
-        {res.productos.map((x) => <FilaPedido key={x.fila.product_id} x={x} dias={dias} />)}
-      </div>
-
-      {bisu.length > 0 && (
-        <div className="card tight" style={{ marginBottom: 14 }}>
+        ) },
+        { clave: "bisuteria", titulo: BISUTERIA, cuenta: bisu.length, contenido: bisu.length > 0 && (
+        <div className="card tight">
           <h2>{BISUTERIA} <span className="muted">· proveedor China, aparte de ZAHAV: no usa el presupuesto de arriba ni cuenta como top seller · cubre {cobertura} días de venta · total {mxn(resBisu.total)}</span></h2>
           <div className="tbl-wrap">
             <VerColumnas /><table className="compact mh-2 mh-4 mh-6 mh-8">
@@ -253,9 +254,9 @@ export default async function PedidoPage({ searchParams }: { searchParams: Promi
             </table>
           </div>
         </div>
-      )}
-
-      <details className="card tight acc">
+        ) },
+        { clave: "no-entra", titulo: "Lo que no entra", cuenta: res.excluidos.length, contenido: (
+      <details className="card tight acc" open>
         <summary><span className="acc-title"><b>Lo que no entra este mes</b><span className="muted">{res.excluidos.length} productos: stock suficiente, sin ventas, sin margen o sin presupuesto</span></span></summary>
         <div className="tbl-wrap">
           <VerColumnas /><table className="compact mh-3 mh-4 mh-5 mh-6">
@@ -277,6 +278,8 @@ export default async function PedidoPage({ searchParams }: { searchParams: Promi
           </table>
         </div>
       </details>
+        ) },
+      ]} />
 
       <p className="muted" style={{ marginTop: 14 }}>
         Cómo se corrige el ritmo: {haySnapshots

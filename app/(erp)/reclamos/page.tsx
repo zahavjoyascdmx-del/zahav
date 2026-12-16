@@ -5,6 +5,7 @@ import { Kpi } from "@/components/Kpi";
 import { fechaCorta, fechaHora, num, pct } from "@/lib/format";
 import { nivelEs, plan, UMBRALES, type Reclamo } from "@/lib/reclamos";
 import { sincronizarReclamos } from "./actions";
+import { TablaPorPaginas } from "@/components/TablaPorPaginas";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -87,7 +88,7 @@ export default async function ReclamosPage({ searchParams }: { searchParams: Pro
 
       {rows.length > 0 && (
         <div className="card tight" style={{ marginBottom: 14 }}>
-          <div className="tbl-wrap">
+          <TablaPorPaginas><div className="tbl-wrap">
             <table>
               <thead><tr><th>Reclamo</th><th>Caso</th><th>Reputación</th><th>Etapa</th><th>Le toca</th><th>Plazo</th><th>Producto</th><th>Comprador</th><th>Último mensaje</th></tr></thead>
               <tbody>
@@ -111,7 +112,7 @@ export default async function ReclamosPage({ searchParams }: { searchParams: Pro
                 {!lista.length && <tr><td colSpan={9} className="muted">Sin reclamos.</td></tr>}
               </tbody>
             </table>
-          </div>
+          </div></TablaPorPaginas>
         </div>
       )}
 

@@ -5,6 +5,7 @@ import { mxn, num } from "@/lib/format";
 import { ORDEN_PROVEEDOR, ordenSeccion } from "@/lib/reporte";
 import { actualizarProducto } from "./actions";
 import { BuscarFilas } from "@/components/BuscarFilas";
+import { TablaPorPaginas } from "@/components/TablaPorPaginas";
 
 export const dynamic = "force-dynamic";
 
@@ -46,7 +47,7 @@ export default async function ProductosPage({ searchParams }: { searchParams: Pr
       <datalist id="categorias">{categorias.map((c) => <option key={c} value={c} />)}</datalist>
       <BuscarFilas tabla="catalogo" placeholder="Buscar producto, categoría, proveedor o kilates…" />
       <div className="card tight">
-        <div className="tbl-wrap">
+        <TablaPorPaginas><div className="tbl-wrap">
           <table id="catalogo" className="compact editable">
             <thead>
               <tr>
@@ -87,7 +88,7 @@ export default async function ProductosPage({ searchParams }: { searchParams: Pr
               })}
             </tbody>
           </table>
-        </div>
+        </div></TablaPorPaginas>
       </div>
       <p className="muted" style={{ marginTop: 14 }}>
         Costo hoy = gramos × último precio del oro capturado para ese proveedor y kilataje + costo fijo. Los productos nuevos aparecen solos cuando una publicación de Mercado Libre se mapea a un producto; si falta alguno, avísame para agregar la regla.

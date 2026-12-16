@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AvisoOro } from "@/components/AvisoOro";
 import { VerColumnas } from "@/components/VerColumnas";
+import { Pestanas } from "@/components/Pestanas";
 import { Confirmar } from "@/components/Confirmar";
 import { createClient } from "@/lib/supabase/server";
 import { dec1, mxn, num, pct, todayCdmx } from "@/lib/format";
@@ -216,8 +217,9 @@ export default async function ReportePage({ searchParams }: { searchParams: Prom
         </div>
       </div>
 
-      {filasBisu.length > 0 && (
-        <div className="card" style={{ marginBottom: 14 }}>
+      <Pestanas pestanas={[
+        { clave: "zahav-y-bisuteria", titulo: "ZAHAV y bisutería", contenido: filasBisu.length > 0 && (
+        <div className="card">
           <h2>ZAHAV y bisutería por separado <span className="muted">· la bisutería de volumen (China) solo genera ventas y baja el % de reclamos; no se mezcla con lo de ZAHAV</span></h2>
           <div className="tbl-wrap">
             <VerColumnas /><table className="compact mh-2 mh-4 mh-5 mh-6 mh-7 mh-10">
@@ -240,12 +242,11 @@ export default async function ReportePage({ searchParams }: { searchParams: Prom
           </div>
           <p className="muted" style={{ margin: "8px 0 0" }}>Los totales de arriba (Resultado del mes) incluyen las dos. Gastos fijos, otros cargos de ML y ventas directas no se reparten entre ZAHAV y bisutería.</p>
         </div>
-      )}
-
-      {listaSecciones.map(([titulo, lista]) => {
+        ) },
+        ...listaSecciones.map(([titulo, lista], i) => {
         const st = totales(lista);
-        return (
-          <div key={titulo} className="card tight" style={{ marginBottom: 14 }}>
+        return { clave: `seccion-${i}`, titulo, contenido: (
+          <div className="card tight">
             <h2>{titulo} <span className="muted">· {num(st.piezas)} piezas · utilidad neta {mxn(st.utilidad_neta)}</span></h2>
             <div className="tbl-wrap">
               <VerColumnas /><table className="compact mh-2 mh-3 mh-4 mh-5 mh-7 mh-9 mh-10 mh-11 mh-12 mh-13 mh-14 mh-15 mh-16 mh-19 mh-20 mh-21 mh-23">
@@ -297,11 +298,10 @@ export default async function ReportePage({ searchParams }: { searchParams: Prom
               </table>
             </div>
           </div>
-        );
-      })}
-
-      {listaCargos.length > 0 && (
-        <div className="card tight" style={{ marginBottom: 14 }}>
+        ) };
+        }),
+        { clave: "cargos-ml", titulo: "Otros cargos ML", contenido: listaCargos.length > 0 && (
+        <div className="card tight">
           <h2>Otros cargos de Mercado Libre · {mxn(otrosCargos)} <span className="muted">· de tu factura de ML; no se descuentan de cada venta, ML los cobra aparte</span></h2>
           <div className="tbl-wrap">
             <table className="compact">
@@ -314,9 +314,9 @@ export default async function ReportePage({ searchParams }: { searchParams: Prom
             </table>
           </div>
         </div>
-      )}
-
-      <div id="gastos" className="card" style={{ marginBottom: 14 }}>
+        ) },
+        { clave: "otros-gastos", titulo: "Otros gastos", cuenta: gastos.length, contenido: (
+      <div id="gastos" className="card">
         <h2>Otros gastos de {nombreMes(mes)} <span className="muted">· lo que no viene de Mercado Libre: sueldos, renta, envíos, comisiones bancarias… Se restan en la utilidad final. Para corregir o confirmar gastos ve a <Link href={`/gastos?mes=${mes}#gastos`} style={{ textDecoration: "underline" }}>Gastos y proveedores</Link>.</span></h2>
         {gastos.length > 0 && (
           <div className="tbl-wrap" style={{ marginBottom: 10 }}>
@@ -341,6 +341,8 @@ export default async function ReportePage({ searchParams }: { searchParams: Prom
           </div>
         </details>
       </div>
+        ) },
+      ]} />
 
       <p className="muted">
         Cargos = comisión de Mercado Libre + envíos a tu cargo + cupones. Impuestos = retenciones de IVA e ISR que descuenta Mercado Pago, tomadas de cada pago real (equivalen a 6.9% y 2.16% de la venta). Las ventas en modo reventa no llevan comisión ni retención y se muestran en su columna. Si una orden aún no tiene cargos reales, se estiman con esos porcentajes y se marca como estimada. % ganancia = utilidad neta ÷ gasto en producto, como en tu hoja. La publicidad es el gasto real de Product Ads (sin IVA) de las publicaciones de cada producto; lo que te deposita Mercado Pago por venta no la incluye, así que no se descuenta dos veces.
