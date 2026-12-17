@@ -184,7 +184,8 @@ export default function Llaves({ secretos, estado, remitente }: { secretos: TRes
             {estado.precios ? (
               <>
                 Precios de Mercado Libre revisados {fechaHora(estado.precios.at)}: {estado.precios.publicaciones} publicaciones,{" "}
-                {estado.precios.promociones} con promoción.
+                {estado.precios.promociones} con promoción
+                {estado.precios.actualizadas != null ? `, ${estado.precios.actualizadas} con cambio de precio` : ""}.
                 {estado.precios.errores?.length ? <span className="muted"> Errores: {estado.precios.errores.join(" · ")}</span> : null}
               </>
             ) : (
