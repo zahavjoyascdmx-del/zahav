@@ -6,20 +6,26 @@ import { createClient } from "@/lib/supabase/server";
 /**
  * Caché de lecturas del ERP (resúmenes, alertas, reportes).
  *
- * Por qué: la base es chica y cada página pedía todo otra vez (el Resumen lanzaba ~50 consultas a la vez,
- * varias repetidas). Aquí cada consulta se guarda 2 minutos y se comparte entre visitas; pasado ese tiempo se
- * sirve lo guardado y se actualiza en segundo plano (si ya tiene más de 5 minutos, se espera el dato fresco). Guardar cualquier cosa desde el ERP borra la caché al
- * instante (ver revalidatePath abajo), así que lo que tú cambias se ve de inmediato; lo que llega solo de
- * Mercado Libre (sincronización de cada hora) tarda a lo más 2 minutos más en aparecer.
+ * Por qué: la base es chica y cada página pedía todo otra vez (el Resumen lanzaba ~45 consultas a la vez,
+ * varias repetidas). Aquí cada consulta se guarda y se comparte entre visitas por ventanas de 5 minutos: dentro
+ * de la ventana se sirve lo guardado; al empezar la siguiente, la primera visita la vuelve a pedir UNA vez (y
+ * espera el dato fresco). Nunca se sirve algo de más de 5 minutos y nunca se pide dos veces lo mismo.
+ * Guardar cualquier cosa desde el ERP borra la caché al instante (ver revalidatePath abajo), así que lo que tú
+ * cambias se ve de inmediato; lo que llega solo de Mercado Libre tarda a lo más 5 minutos más en aparecer.
+ *
+ * Ojo: no usar el "stale-while-revalidate" de unstable_cache con un límite propio de antigüedad: Next refresca en
+ * segundo plano y la visita vuelve a consultar, y cada consulta llega dos veces a la base (pasó el 17-dic-2026:
+ * el Resumen saturó la base y varias consultas se cancelaron por tiempo).
  *
  * Seguridad: solo se usa con usuarios autorizados (allowed_users, lo mismo que exige la base). Si no, la consulta
  * va directo a la base con su sesión, sin caché. Solo para LECTURAS: nunca envolver algo que escriba.
  */
 
 export const TAG_DATOS = "erp-datos";
-const SEGUNDOS = 120;
-/** Si lo guardado tiene más de esto (nadie abrió el ERP en un rato), no se muestra: se espera el dato fresco. */
-const MAXIMO_VIEJO_MS = 5 * 60_000;
+/** Ventana de la caché: lo guardado dura a lo más esto. */
+const SEGUNDOS = 300;
+/** Número de ventana actual: va en la llave, así al cambiar de ventana la consulta se pide de nuevo (una vez). */
+const ventana = () => String(Math.floor(Date.now() / (SEGUNDOS * 1000)));
 
 type Respuesta = { data: unknown; error: unknown; count?: number | null };
 type Consulta = PromiseLike<Respuesta> & {
@@ -81,18 +87,13 @@ export async function leer<R extends Respuesta>(consulta: PromiseLike<R>): Promi
     async () => {
       const r = await q;
       if (r.error) throw r.error; // los errores no se guardan
-      return { data: r.data, count: r.count ?? null, t: Date.now() };
+      return { data: r.data, count: r.count ?? null };
     },
-    ["erp-leer-v1", clave],
+    ["erp-leer-v2", clave, ventana()],
     { revalidate: SEGUNDOS, tags: [TAG_DATOS] },
   );
   const p = guardada().then(
-    async (r) => {
-      // Lo guardado es de hace mucho (p. ej. la primera visita de la mañana): Next ya lo está actualizando en
-      // segundo plano, pero esta visita no debe ver datos viejos, así que consulta directo.
-      if (Date.now() - r.t > MAXIMO_VIEJO_MS) return (await q) as unknown as R;
-      return { data: r.data, error: null, count: r.count } as unknown as R;
-    },
+    (r) => ({ data: r.data, error: null, count: r.count }) as unknown as R,
     (error) => ({ data: null, error, count: null }) as unknown as R,
   );
   mapa.set(clave, p);
@@ -115,9 +116,9 @@ export function revalidatePath(...args: Parameters<typeof nextRevalidatePath>) {
 
 /**
  * Corre una tarea idempotente (que se puede repetir sin efecto, p. ej. crear los gastos fijos del mes si faltan)
- * a lo más una vez cada 2 minutos en lugar de en cada visita. Guardar algo en el ERP la vuelve a habilitar.
+ * a lo más una vez por ventana de 5 minutos en lugar de en cada visita. Guardar algo en el ERP la vuelve a habilitar.
  */
-export async function cadaDosMinutos(clave: string, tarea: () => PromiseLike<{ error: unknown }>): Promise<void> {
+export async function unaVezPorVentana(clave: string, tarea: () => PromiseLike<{ error: unknown }>): Promise<void> {
   if (!(await autorizado())) {
     await tarea();
     return;
@@ -128,7 +129,7 @@ export async function cadaDosMinutos(clave: string, tarea: () => PromiseLike<{ e
       if (error) throw error; // si falla, se vuelve a intentar en la siguiente visita
       return true;
     },
-    ["erp-tarea-v1", clave],
+    ["erp-tarea-v2", clave, ventana()],
     { revalidate: SEGUNDOS, tags: [TAG_DATOS] },
   );
   await una().catch(() => undefined);
