@@ -37,7 +37,7 @@ export type TEstado = {
   envia?: TPrueba & { ejemplo?: string };
   correo?: TPrueba & { dominio?: string; estado?: string; id?: string | null };
   avisos?: TPrueba;
-  precios?: { at: string; publicaciones: number; promociones: number; errores: string[] };
+  precios?: { at: string; publicaciones: number; promociones: number; errores: string[]; actualizadas?: number; renovadas?: number };
   correo_dominio?: { id: string; dominio: string; estado: string | null; registros: TRegistroDns[]; revisado_at: string };
 };
 

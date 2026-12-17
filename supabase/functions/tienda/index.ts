@@ -656,14 +656,35 @@ async function mlGet(path: string, token: string): Promise<Resp> {
   }
 }
 
+/** JSON con las llaves ordenadas (jsonb no guarda el orden), para comparar promociones. */
+function canonico(x: unknown): string {
+  if (Array.isArray(x)) return "[" + x.map(canonico).join(",") + "]";
+  if (x && typeof x === "object") {
+    return "{" + Object.keys(x).sort().map((k) => JSON.stringify(k) + ":" + canonico((x as Json)[k])).join(",") + "}";
+  }
+  return JSON.stringify(x ?? null);
+}
+const numONulo = (x: unknown) => (x == null ? null : Number(x));
+const fechaONula = (x: unknown) => (x == null ? null : Date.parse(String(x)));
+
+/**
+ * Precio de venta (con promoción) de cada publicación activa. Antes se escribía cada publicación en cada corrida
+ * (~96 escrituras cada 30 min aunque nada cambiara); ahora solo se escribe la que cambió, y a las demás se les
+ * renueva la marca de revisión en UNA sola escritura cuando ya tiene más de 12 h (la tienda deja de usar un
+ * precio con más de 36 h sin revisar, ver tienda_catalogo).
+ */
 async function precios(ctx: Ctx) {
   const t0 = Date.now();
   const token = await tokenML(ctx);
-  const { data: its, error } = await sb.from("meli_items").select("item_id").eq("status", "active");
+  const { data: its, error } = await sb.from("meli_items")
+    .select("item_id,sale_price,sale_regular,sale_promo,sale_hasta,sale_synced_at").eq("status", "active");
   if (error) throw new Error(error.message);
-  let n = 0, promos = 0;
+  const actual = new Map<string, Json>((its ?? []).map((i: Json) => [String(i.item_id), i]));
+  const renovarAntesDe = Date.now() - 12 * 3600_000;
+  const sinCambio: string[] = [];
+  let n = 0, cambios = 0, promos = 0;
   const errores: string[] = [];
-  await pool((its ?? []).map((i: Json) => String(i.item_id)), 6, async (id) => {
+  await pool([...actual.keys()], 6, async (id) => {
     const r = await mlGet(`/items/${id}/sale_price?context=channel_marketplace`, token);
     if (r.status === 404) return;
     if (!r.ok) throw new Error(`${id}: ${r.status} ${str(r.text, 120)}`);
@@ -671,18 +692,33 @@ async function precios(ctx: Ctx) {
     const regular = r.body?.regular_amount != null ? Number(r.body.regular_amount) : null;
     const md = r.body?.metadata && typeof r.body.metadata === "object" ? r.body.metadata : null;
     const fin = r.body?.conditions?.end_time ?? md?.end_time ?? md?.promotion_end_date ?? null;
-    const { error: e } = await sb.from("meli_items").update({
+    const nuevo = {
       sale_price: amount > 0 ? amount : null,
       sale_regular: regular && regular > amount ? regular : null,
       sale_promo: md && Object.keys(md).length ? md : null,
       sale_hasta: fin && !isNaN(Date.parse(fin)) ? new Date(fin).toISOString() : null,
-      sale_synced_at: new Date().toISOString(),
-    }).eq("item_id", id);
-    if (e) throw new Error(`${id}: ${e.message}`);
+    };
     n++;
     if (regular && regular > amount) promos++;
+    const a = actual.get(id) as Json;
+    const igual = numONulo(a.sale_price) === nuevo.sale_price && numONulo(a.sale_regular) === nuevo.sale_regular &&
+      fechaONula(a.sale_hasta) === fechaONula(nuevo.sale_hasta) && canonico(a.sale_promo) === canonico(nuevo.sale_promo);
+    if (igual) {
+      if (!a.sale_synced_at || Date.parse(a.sale_synced_at) < renovarAntesDe) sinCambio.push(id);
+      return;
+    }
+    const { error: e } = await sb.from("meli_items").update({ ...nuevo, sale_synced_at: new Date().toISOString() }).eq("item_id", id);
+    if (e) throw new Error(`${id}: ${e.message}`);
+    cambios++;
   }, errores, () => Date.now() - t0 < 100_000);
-  const res = { at: new Date().toISOString(), publicaciones: n, promociones: promos, errores: errores.slice(0, 5) };
+  if (sinCambio.length) {
+    const { error: e } = await sb.from("meli_items").update({ sale_synced_at: new Date().toISOString() }).in("item_id", sinCambio);
+    if (e) errores.push(`marca de revisión: ${e.message}`);
+  }
+  const res = {
+    at: new Date().toISOString(), publicaciones: n, actualizadas: cambios, renovadas: sinCambio.length,
+    promociones: promos, errores: errores.slice(0, 5),
+  };
   await rpc("tienda_srv_estado", { p_parche: { precios: res } });
   return { ok: true, ...res };
 }
