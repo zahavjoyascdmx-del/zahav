@@ -5,7 +5,7 @@ import { addDays, fechaCorta, mxn, num, todayCdmx } from "@/lib/format";
 import { estadoCuenta, type Movimiento } from "@/lib/gastos";
 import { mesAnterior, nombreMes } from "@/lib/reporte";
 import { folio } from "@/lib/directas";
-import { cadaDosMinutos, leer } from "@/lib/cache";
+import { unaVezPorVentana, leer } from "@/lib/cache";
 
 type Item = { key: string; urgente: boolean; texto: string; detalle?: string; href: string; accion: string };
 
@@ -23,8 +23,8 @@ export async function PendientesHoy() {
   // Gastos: en los primeros 5 días se revisa el mes anterior.
   const mesGastos = dia <= 5 ? mesAnterior(mesActual) : mesActual;
 
-  // Crea los gastos fijos del mes si faltan (idempotente): basta revisarlo cada 2 minutos, no en cada visita.
-  await cadaDosMinutos(`gastos-recurrentes ${mesActual}`, () => supabase.rpc("generar_gastos_recurrentes", { p_mes: mesActual }));
+  // Crea los gastos fijos del mes si faltan (idempotente): basta revisarlo una vez cada 5 minutos, no en cada visita.
+  await unaVezPorVentana(`gastos-recurrentes ${mesActual}`, () => supabase.rpc("generar_gastos_recurrentes", { p_mes: mesActual }));
   const { data: porConfirmar } = await leer(supabase.from("gastos_mensuales").select("monto").eq("por_confirmar", true).lte("mes", mesActual));
   const [sinRecibir, movsRes, directasRes, disputasRes, margenesRes, oroRes, gastosRes, fullRes, pubRes, tallasRes, liqRes] = await Promise.all([
     leer(supabase.rpc("compras_sin_recibir", { p_dias: 2 })),
