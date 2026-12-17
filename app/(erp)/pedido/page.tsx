@@ -4,6 +4,7 @@ import { Pestanas } from "@/components/Pestanas";
 import { createClient } from "@/lib/supabase/server";
 import { addDays, dec1, fechaCorta, mxn, num, pct, todayCdmx } from "@/lib/format";
 import { BISUTERIA, calcularFila, esBisuteria, listaMeses, recalcularIndicadores, sugerirPedido, temporadasEn, COBERTURA_TOP, TOP_SELLERS, type FilaCalculada, type FilaReporte, type ProductoSugerido, type VarianteSugerida, type VarianteVenta } from "@/lib/reporte";
+import { leer } from "@/lib/cache";
 
 export const dynamic = "force-dynamic";
 const RANGOS = [60, 90, 180];
@@ -20,11 +21,11 @@ export default async function PedidoPage({ searchParams }: { searchParams: Promi
   const supabase = await createClient();
   const mesAntIso = (() => { const d = new Date(hoy.slice(0, 7) + "-01T12:00:00"); d.setMonth(d.getMonth() - 1); return d.toISOString().slice(0, 7) + "-01"; })();
   const [reps, pubs, vars, cfg, porMes, comprasRes, oroProv] = await Promise.all([
-    Promise.all(meses.map((m) => supabase.rpc("reporte_mensual", { p_mes: m.mes }))),
-    Promise.all(meses.map((m) => supabase.rpc("publicidad_mes", { p_mes: m.mes }))),
-    supabase.rpc("ventas_variantes_todas", { p_desde: desde, p_hasta: hoy }),
+    Promise.all(meses.map((m) => leer(supabase.rpc("reporte_mensual", { p_mes: m.mes })))),
+    Promise.all(meses.map((m) => leer(supabase.rpc("publicidad_mes", { p_mes: m.mes })))),
+    leer(supabase.rpc("ventas_variantes_todas", { p_desde: desde, p_hasta: hoy })),
     supabase.from("settings").select("key,value").in("key", ["presupuesto", "lead_time_days", "buffer_days", "gastos_fijos"]),
-    supabase.rpc("ventas_por_mes", { p_meses: 4 }),
+    leer(supabase.rpc("ventas_por_mes", { p_meses: 4 })),
     // Compras a proveedores de ZAHAV (los que venden oro) del mes pasado y de este, para compararlas con el presupuesto.
     supabase.from("proveedor_movimientos").select("fecha,monto,proveedores(nombre)").eq("tipo", "compra").gte("fecha", mesAntIso),
     supabase.from("products").select("proveedor").eq("active", true).not("kilates", "is", null),

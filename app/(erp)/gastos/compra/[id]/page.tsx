@@ -7,6 +7,7 @@ import { ordenSeccion } from "@/lib/reporte";
 import { actualizarCostoProducto, marcarRecepcion } from "../../actions";
 import { BotonEnviar } from "@/components/BotonEnviar";
 import { LlegadaForm, type ProdLlegada } from "./LlegadaForm";
+import { leer } from "@/lib/cache";
 
 export const dynamic = "force-dynamic";
 
@@ -57,7 +58,7 @@ export default async function CompraLlegadaPage({ params, searchParams }: { para
   const desglose = [porOrigen.mano && `${num(porOrigen.mano)} a mano`, porOrigen.full && `${num(porOrigen.full)} ya en Full`, porOrigen.conteo && `${num(porOrigen.conteo)} en conteos`].filter(Boolean).join(" · ");
   const est = estadoRecepcion(c);
   // Faltantes de envíos a Full de estas tallas (ya están en Full: al llegar no se quedan en bodega)
-  const { data: faltRes } = await supabase.rpc("compra_faltantes_full", { p_compra_id: c.id });
+  const { data: faltRes } = await leer(supabase.rpc("compra_faltantes_full", { p_compra_id: c.id }));
   const faltPorVar = new Map<number, { n: number; fecha: string }[]>();
   for (const f of (faltRes ?? []) as { variant_id: number; faltante: number; fecha: string }[]) faltPorVar.set(f.variant_id, [...(faltPorVar.get(f.variant_id) ?? []), { n: Number(f.faltante), fecha: f.fecha }]);
   const productosForm: ProdLlegada[] = prods.map((p, i) => ({

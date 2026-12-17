@@ -4,6 +4,7 @@ import { Pestanas } from "@/components/Pestanas";
 import { createClient } from "@/lib/supabase/server";
 import { addDays, fechaCorta, mxn, num, todayCdmx } from "@/lib/format";
 import { TablaPorPaginas } from "@/components/TablaPorPaginas";
+import { leer } from "@/lib/cache";
 
 export const dynamic = "force-dynamic";
 
@@ -16,15 +17,15 @@ export default async function VentasPage({ searchParams }: { searchParams: Promi
   const desde = addDays(hoy, -(dias - 1));
   const supabase = await createClient();
   const [prods, porDia, resumen, ultNoReventa, devDia, meses, devMeses, cubiertas] = await Promise.all([
-    supabase.rpc("ventas_por_producto", { p_desde: desde, p_hasta: hoy }),
-    supabase.rpc("ventas_por_dia", { p_desde: desde, p_hasta: hoy }),
-    supabase.rpc("ventas_resumen", { p_desde: desde, p_hasta: hoy }),
+    leer(supabase.rpc("ventas_por_producto", { p_desde: desde, p_hasta: hoy })),
+    leer(supabase.rpc("ventas_por_dia", { p_desde: desde, p_hasta: hoy })),
+    leer(supabase.rpc("ventas_resumen", { p_desde: desde, p_hasta: hoy })),
     // Última venta que NO fue reventa: desde el día siguiente todo es reventa (sin comisión)
     supabase.from("v_ordenes").select("fecha").eq("status", "paid").neq("modo", "reventa").order("fecha", { ascending: false }).limit(1).maybeSingle(),
     // Cobrado que después se canceló o devolvió (el dinero entró y se regresó), por día de la venta.
-    supabase.rpc("ventas_devueltas_por_dia", { p_desde: desde, p_hasta: hoy }),
-    supabase.rpc("ventas_por_mes", { p_meses: 8 }),
-    supabase.rpc("ventas_devueltas_por_dia", { p_desde: `${Number(hoy.slice(0, 4)) - 1}${hoy.slice(4, 8)}01`, p_hasta: hoy }),
+    leer(supabase.rpc("ventas_devueltas_por_dia", { p_desde: desde, p_hasta: hoy })),
+    leer(supabase.rpc("ventas_por_mes", { p_meses: 8 })),
+    leer(supabase.rpc("ventas_devueltas_por_dia", { p_desde: `${Number(hoy.slice(0, 4)) - 1}${hoy.slice(4, 8)}01`, p_hasta: hoy })),
     // Ventas donde ML cubrió el reclamo y liberó el dinero (cuentan como cobradas).
     supabase.from("v_ordenes").select("fecha,neto_recibido").eq("cubierto_ml", true).eq("status", "paid").gte("fecha", `${Number(hoy.slice(0, 4)) - 1}${hoy.slice(4, 8)}01`),
   ]);

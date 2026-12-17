@@ -9,6 +9,7 @@ import { DatosAlDia } from "@/components/DatosAlDia";
 import { AlertaInsumos } from "@/components/AlertaInsumos";
 import { AlertaMeli } from "@/components/AlertaMeli";
 import { addDays, fechaCorta, fechaHora, mxn, num, todayCdmx } from "@/lib/format";
+import { leer } from "@/lib/cache";
 
 export const dynamic = "force-dynamic";
 
@@ -24,13 +25,13 @@ export default async function Home() {
     { label: "Mes actual", desde: hoy.slice(0, 8) + "01", hasta: hoy },
   ];
   const [res, dias, prods, stock, deudaRes, liberarRes] = await Promise.all([
-    Promise.all(rangos.map((r) => supabase.rpc("ventas_resumen", { p_desde: r.desde, p_hasta: r.hasta }))),
-    supabase.rpc("ventas_por_dia", { p_desde: addDays(hoy, -13), p_hasta: hoy }),
-    supabase.rpc("ventas_por_producto", { p_desde: addDays(hoy, -29), p_hasta: hoy }),
-    supabase.rpc("stock_full_actual"),
-    supabase.rpc("deuda_al", { p_fecha: hoy }),
+    Promise.all(rangos.map((r) => leer(supabase.rpc("ventas_resumen", { p_desde: r.desde, p_hasta: r.hasta })))),
+    leer(supabase.rpc("ventas_por_dia", { p_desde: addDays(hoy, -13), p_hasta: hoy })),
+    leer(supabase.rpc("ventas_por_producto", { p_desde: addDays(hoy, -29), p_hasta: hoy })),
+    leer(supabase.rpc("stock_full_actual")),
+    leer(supabase.rpc("deuda_al", { p_fecha: hoy })),
     // Lo que Mercado Pago todavía no libera (ventas cobradas que aún no llegan a tu cuenta)
-    supabase.from("meli_payments").select("net_received_amount").eq("status", "approved").eq("raw->>money_release_status", "pending").range(0, 4999),
+    leer(supabase.from("meli_payments").select("net_received_amount").eq("status", "approved").eq("raw->>money_release_status", "pending").range(0, 4999)),
   ]);
   const porLiberar = ((liberarRes.data ?? []) as { net_received_amount: number | null }[]).reduce((a, p) => a + Number(p.net_received_amount ?? 0), 0);
 

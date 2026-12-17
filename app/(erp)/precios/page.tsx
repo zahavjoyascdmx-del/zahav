@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { fechaCorta, mxn, num, todayCdmx } from "@/lib/format";
 import { agregarLiquidacion, liquidarSugerido, posponerLiquidacion, quitarLiquidacion } from "./actions";
 import { Pestanas } from "@/components/Pestanas";
+import { leer } from "@/lib/cache";
 
 export const dynamic = "force-dynamic";
 
@@ -32,11 +33,11 @@ export default async function PreciosPage({ searchParams }: { searchParams: Prom
   const dias = DIAS.includes(Number(diasParam)) ? Number(diasParam) : 60;
   const supabase = await createClient();
   const [res, cfg, reglasRes, prods, sugRes] = await Promise.all([
-    supabase.rpc("margenes_productos", { p_dias: dias }),
+    leer(supabase.rpc("margenes_productos", { p_dias: dias })),
     supabase.from("settings").select("key,value").in("key", ["margen_objetivo", "margen_liquidacion", "utilidad_minima_pz", "margen_reducido"]),
     supabase.from("liquidaciones").select("id,product_id,color,nota,products(name)").order("id"),
     supabase.from("products").select("id,name").eq("active", true).order("sort_order"),
-    supabase.rpc("liquidacion_sugerida"),
+    leer(supabase.rpc("liquidacion_sugerida")),
   ]);
   if (res.error) throw new Error(res.error.message);
   const setting = (k: string, d: number) => Number(((cfg.data ?? []).find((r) => r.key === k)?.value as { valor?: number } | undefined)?.valor ?? d) || d;

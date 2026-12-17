@@ -3,6 +3,7 @@ import { addDays, mxn, num, todayCdmx } from "@/lib/format";
 import { BuscarFilas } from "@/components/BuscarFilas";
 import { ligarProducto } from "./actions";
 import { TablaPorPaginas } from "@/components/TablaPorPaginas";
+import { leer } from "@/lib/cache";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +15,7 @@ export default async function PublicacionesPage({ searchParams }: { searchParams
   const [items, visitas, prods, manual] = await Promise.all([
     supabase.from("meli_items").select("item_id,title,status,logistic_type,price,available_quantity,sold_quantity,permalink,has_variations,raw->tags,products(name)").order("status").order("title").range(0, 4999),
     // Suma en la base (meli_visits tiene miles de filas y la API corta en 1,000).
-    supabase.rpc("visitas_por_publicacion", { p_desde: desde, p_hasta: hoy }),
+    leer(supabase.rpc("visitas_por_publicacion", { p_desde: desde, p_hasta: hoy })),
     supabase.from("products").select("name").eq("active", true).order("name"),
     supabase.from("meli_items_producto_manual").select("item_id"),
   ]);

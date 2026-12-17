@@ -5,6 +5,7 @@ import { Pestanas } from "@/components/Pestanas";
 import { fechaCorta, mxn, num } from "@/lib/format";
 import type { PublicidadSinStock } from "@/components/AlertaPublicidad";
 import type { TallasAgotadas } from "@/components/AlertaTallasPublicidad";
+import { leer } from "@/lib/cache";
 
 export const dynamic = "force-dynamic";
 
@@ -29,15 +30,15 @@ function Estado({ s }: { s: string | null }) {
 export default async function StockPage() {
   const supabase = await createClient();
   const [stock, items, vars, prods, oro, pub, tallasPub, netoPza] = await Promise.all([
-    supabase.rpc("stock_full_actual"),
+    leer(supabase.rpc("stock_full_actual")),
     supabase.from("meli_items").select("item_id,title,status,logistic_type,available_quantity,permalink,product_id,price").neq("status", "closed"),
     supabase.from("meli_variations").select("item_id,variation_id,color,talla,available_quantity,price"),
     supabase.from("products").select("id,grams,cost_fixed,kilates,proveedor"),
     supabase.from("gold_prices").select("proveedor,kilates,precio,mes").order("mes", { ascending: false }),
-    supabase.rpc("publicidad_sin_stock"),
-    supabase.rpc("publicidad_tallas_agotadas"),
+    leer(supabase.rpc("publicidad_sin_stock")),
+    leer(supabase.rpc("publicidad_tallas_agotadas")),
     // Lo que ML deposita por pieza en las ventas de los últimos 60 días (con reventa, descuentos y comisiones).
-    supabase.rpc("neto_por_pieza", { p_dias: 60 }),
+    leer(supabase.rpc("neto_por_pieza", { p_dias: 60 })),
   ]);
   const tallasAgotadas = (tallasPub.data ?? []) as TallasAgotadas[];
   const publicidad = (pub.data ?? []) as PublicidadSinStock[];

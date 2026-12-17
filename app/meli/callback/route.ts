@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { urlRegreso } from "@/lib/meli-conexion";
 import { esperarCorrida } from "@/lib/esperar-sync";
+import { borrarCacheDatos } from "@/lib/cache";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -22,5 +23,6 @@ export async function GET(req: NextRequest) {
   const { error } = await supabase.rpc("meli_reconectar", { p_code: code, p_redirect: await urlRegreso() });
   if (error) return volver("error");
   const r = await esperarCorrida(supabase, "claims_code", desde, 40_000);
+  borrarCacheDatos(); // el aviso "Mercado Libre desconectado" del Resumen debe irse de inmediato
   return volver(r === "ok" ? "ok" : r === "proceso" ? "proceso" : "error");
 }

@@ -4,6 +4,7 @@ import { dec1, fechaCorta, mxn, num } from "@/lib/format";
 import { gramosEnTexto, RECEPCION, type EstadoRecepcion, type Renglon } from "@/lib/gastos";
 import { Pestanas } from "@/components/Pestanas";
 import { TablaPorPaginas } from "@/components/TablaPorPaginas";
+import { leer } from "@/lib/cache";
 
 export const dynamic = "force-dynamic";
 
@@ -84,7 +85,7 @@ function Tabla({ filas, vacio }: { filas: Compra[]; vacio: string }) {
 
 export default async function ComprasMercanciaPage() {
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("compras_mercancia");
+  const { data, error } = await leer(supabase.rpc("compras_mercancia"));
   if (error) throw new Error(error.message);
   const compras = (data ?? []) as Compra[];
   const abiertas = compras.filter(abierta);

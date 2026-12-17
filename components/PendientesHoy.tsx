@@ -5,6 +5,7 @@ import { addDays, fechaCorta, mxn, num, todayCdmx } from "@/lib/format";
 import { estadoCuenta, type Movimiento } from "@/lib/gastos";
 import { mesAnterior, nombreMes } from "@/lib/reporte";
 import { folio } from "@/lib/directas";
+import { cadaDosMinutos, leer } from "@/lib/cache";
 
 type Item = { key: string; urgente: boolean; texto: string; detalle?: string; href: string; accion: string };
 
@@ -22,21 +23,22 @@ export async function PendientesHoy() {
   // Gastos: en los primeros 5 días se revisa el mes anterior.
   const mesGastos = dia <= 5 ? mesAnterior(mesActual) : mesActual;
 
-  await supabase.rpc("generar_gastos_recurrentes", { p_mes: mesActual });
-  const { data: porConfirmar } = await supabase.from("gastos_mensuales").select("monto").eq("por_confirmar", true).lte("mes", mesActual);
+  // Crea los gastos fijos del mes si faltan (idempotente): basta revisarlo cada 2 minutos, no en cada visita.
+  await cadaDosMinutos(`gastos-recurrentes ${mesActual}`, () => supabase.rpc("generar_gastos_recurrentes", { p_mes: mesActual }));
+  const { data: porConfirmar } = await leer(supabase.from("gastos_mensuales").select("monto").eq("por_confirmar", true).lte("mes", mesActual));
   const [sinRecibir, movsRes, directasRes, disputasRes, margenesRes, oroRes, gastosRes, fullRes, pubRes, tallasRes, liqRes] = await Promise.all([
-    supabase.rpc("compras_sin_recibir", { p_dias: 2 }),
-    supabase.from("proveedor_movimientos").select("*, proveedores(nombre)").order("fecha").order("id").limit(5000),
-    supabase.from("direct_sales").select("id,cliente,precio_total,pagado,estado,entrega_estimada").not("estado", "in", "(cancelada,cotizacion)"),
+    leer(supabase.rpc("compras_sin_recibir", { p_dias: 2 })),
+    leer(supabase.from("proveedor_movimientos").select("*, proveedores(nombre)").order("fecha").order("id").limit(5000)),
+    leer(supabase.from("direct_sales").select("id,cliente,precio_total,pagado,estado,entrega_estimada").not("estado", "in", "(cancelada,cotizacion)")),
     // Disputas ABIERTAS (en mediación); los contracargos ya resueltos no cuentan.
-    supabase.from("v_pagos").select("order_id,neto_efectivo").eq("en_disputa", true).eq("status", "in_mediation"),
-    supabase.rpc("margenes_productos", { p_dias: 60 }),
-    mesOro ? supabase.rpc("cierre_utilidad", { p_mes: mesOro }) : Promise.resolve({ data: null }),
-    supabase.from("gastos_mensuales").select("monto").eq("mes", mesGastos),
-    supabase.rpc("full_alertas", { p_desde: addDays(hoy, -60), p_hasta: hoy }),
-    supabase.rpc("publicidad_sin_stock"),
-    supabase.rpc("publicidad_tallas_agotadas"),
-    supabase.rpc("liquidacion_sugerida"),
+    leer(supabase.from("v_pagos").select("order_id,neto_efectivo").eq("en_disputa", true).eq("status", "in_mediation")),
+    leer(supabase.rpc("margenes_productos", { p_dias: 60 })),
+    mesOro ? leer(supabase.rpc("cierre_utilidad", { p_mes: mesOro })) : Promise.resolve({ data: null }),
+    leer(supabase.from("gastos_mensuales").select("monto").eq("mes", mesGastos)),
+    leer(supabase.rpc("full_alertas", { p_desde: addDays(hoy, -60), p_hasta: hoy })),
+    leer(supabase.rpc("publicidad_sin_stock")),
+    leer(supabase.rpc("publicidad_tallas_agotadas")),
+    leer(supabase.rpc("liquidacion_sugerida")),
   ]);
 
   const items: Item[] = [];

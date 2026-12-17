@@ -4,6 +4,7 @@ import Link from "next/link";
 import { BotonConfirmar } from "@/components/BotonConfirmar";
 import { agregarMovimiento, aplicarFullPendiente, borrarMovimiento, guardarConteo, guardarEmpaques } from "./actions";
 import { Pestanas } from "@/components/Pestanas";
+import { leer } from "@/lib/cache";
 
 export const dynamic = "force-dynamic";
 
@@ -23,14 +24,14 @@ export default async function InsumosPage({ searchParams }: { searchParams: Prom
   const hoy = todayCdmx();
   const supabase = await createClient();
   const [res0, movs, prods, cfg] = await Promise.all([
-    supabase.rpc("insumos_resumen_v2"),
+    leer(supabase.rpc("insumos_resumen_v2")),
     supabase.from("insumo_movimientos").select("*").order("fecha", { ascending: false }).order("id", { ascending: false }).limit(200),
     supabase.from("products").select("id,name,category,insumo_id").eq("active", true).order("category").order("sort_order").order("name"),
     supabase.from("settings").select("key,value").in("key", ["insumos_fecha_conteo", "insumos_devolucion_pct", "insumos_empaque_directas", "insumos_full_auto_desde"]),
   ]);
   // Mientras no exista la función nueva en la base, se usa la anterior (descuento a Full solo con CSV de colecta).
   const v2 = !res0.error;
-  const res = v2 ? res0 : await supabase.rpc("insumos_resumen");
+  const res = v2 ? res0 : await leer(supabase.rpc("insumos_resumen"));
   if (res.error) throw new Error(res.error.message);
   const insumos = (res.data ?? []) as Resumen[];
   const set = new Map((cfg.data ?? []).map((s) => [s.key as string, s.value as unknown]));
