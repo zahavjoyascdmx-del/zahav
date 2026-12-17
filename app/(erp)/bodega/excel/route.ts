@@ -2,6 +2,7 @@ import * as XLSX from "xlsx";
 import { createClient } from "@/lib/supabase/server";
 import { ordenSeccion, tituloSeccion } from "@/lib/reporte";
 import { todayCdmx } from "@/lib/format";
+import { leer } from "@/lib/cache";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +14,7 @@ export async function GET() {
   const [prods, bodega, stock] = await Promise.all([
     supabase.from("products").select("id,name,category,proveedor,kilates,stock_amazon,sort_order").eq("active", true),
     supabase.from("stock_bodega").select("casa, variants(id,product_id,color,talla)"),
-    supabase.rpc("stock_full_actual"),
+    leer(supabase.rpc("stock_full_actual")),
   ]);
   type P = { id: number; name: string; category: string | null; proveedor: string; kilates: string | null; stock_amazon: number; sort_order: number };
   type B = { casa: number; variants: { id: number; product_id: number; color: string; talla: string } | null };

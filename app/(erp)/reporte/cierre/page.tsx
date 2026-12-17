@@ -6,6 +6,7 @@ import { cerrarMes, reabrirMes } from "./actions";
 import { Deudas, type DeudaDetalle } from "@/components/Deudas";
 import { ComoSaleUtilidad, type Utilidad as UtilidadBase } from "@/components/ComoSaleUtilidad";
 import { listaMeses, mesAnterior, mesSiguiente, nombreMes } from "@/lib/reporte";
+import { leer } from "@/lib/cache";
 
 export const dynamic = "force-dynamic";
 
@@ -38,8 +39,8 @@ export default async function CierreMesPage({ searchParams }: { searchParams: Pr
   // El cierre DEFINITIVO lo guarda el dueño con el botón "Cerrar mes" (desde el día 7 del mes siguiente); ver la página no guarda nada.
   const { data: guardado } = await supabase.from("cierres_mes").select("datos,cerrado_at").eq("mes", mes).maybeSingle();
   const [{ data: calculado, error }, sinRecibirRes, factRes] = await Promise.all([
-    guardado ? Promise.resolve({ data: guardado.datos, error: null }) : supabase.rpc("cierre_mes", { p_mes: mes }),
-    supabase.rpc("compras_sin_recibir", { p_dias: 0 }),
+    guardado ? Promise.resolve({ data: guardado.datos, error: null }) : leer(supabase.rpc("cierre_mes", { p_mes: mes })),
+    leer(supabase.rpc("compras_sin_recibir", { p_dias: 0 })),
     supabase.from("meli_billing_periods").select("date_to,synced_at").eq("period_key", mes).maybeSingle(),
   ]);
   const data = calculado;

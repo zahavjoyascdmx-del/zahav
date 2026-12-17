@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { mxn } from "@/lib/format";
+import { leer } from "@/lib/cache";
 
 /** Recordatorio: productos (por color) que en los últimos días configurados vendieron menos del % configurado de su stock. */
 export async function AlertaLiquidacion() {
   const supabase = await createClient();
-  const { data } = await supabase.rpc("liquidacion_sugerida");
+  const { data } = await leer(supabase.rpc("liquidacion_sugerida"));
   const filas = ((data ?? []) as { alerta: boolean; producto: string; color: string; valor_costo: number; dias: number; umbral: number }[]).filter((f) => f.alerta);
   if (!filas.length) return null;
   const valor = filas.reduce((a, f) => a + Number(f.valor_costo ?? 0), 0);

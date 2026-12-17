@@ -3,6 +3,7 @@ import { VerColumnas } from "@/components/VerColumnas";
 import { createClient } from "@/lib/supabase/server";
 import { mxn, num } from "@/lib/format";
 import type { Utilidad } from "@/components/ComoSaleUtilidad";
+import { leer } from "@/lib/cache";
 
 export const dynamic = "force-dynamic";
 
@@ -15,11 +16,11 @@ const mesTxt = (iso: string) => `${MESES[Number(iso.slice(5, 7)) - 1]} ${iso.sli
 
 export default async function ReporteAnualPage() {
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("reporte_por_mes", { p_meses: 13 });
+  const { data, error } = await leer(supabase.rpc("reporte_por_mes", { p_meses: 13 }));
   if (error) throw new Error(error.message);
   const rows = (data ?? []) as R[];
   // La utilidad de cada mes sale de cierre_utilidad, la misma función del Reporte mensual y del Cierre (en paralelo).
-  const utils = await Promise.all(rows.map((r) => supabase.rpc("cierre_utilidad", { p_mes: r.mes }).then((x) => (x.data ?? null) as Utilidad | null)));
+  const utils = await Promise.all(rows.map((r) => leer(supabase.rpc("cierre_utilidad", { p_mes: r.mes })).then((x) => (x.data ?? null) as Utilidad | null)));
   const U = (i: number) => utils[i];
   const gastosDe = (u: Utilidad | null) => (u ? Number(u.gastos_fijos_total) + Number(u.gastos_mes) : 0);
   const sum = (k: keyof R) => rows.slice(1).reduce((a, r) => a + Number(r[k]), 0);

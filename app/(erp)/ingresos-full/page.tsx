@@ -4,6 +4,7 @@ import { addDays, fechaCorta, num, todayCdmx } from "@/lib/format";
 import { guardarColecta, ignorarLlegada, revisarAlertaFull } from "../bodega/actions";
 import { revisarEnviosFull } from "./actions";
 import { AvisoSync } from "@/components/AvisoSync";
+import { leer } from "@/lib/cache";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -30,12 +31,12 @@ export default async function IngresosFullPage({ searchParams }: { searchParams:
   const desdeMes = `${mes}-01`, hastaMes = finMes(mes);
   const supabase = await createClient();
   const [ing, cfg, etiquetas, estados, alr] = await Promise.all([
-    supabase.rpc("full_ingresos", { p_desde: desdeMes, p_hasta: hastaMes }),
+    leer(supabase.rpc("full_ingresos", { p_desde: desdeMes, p_hasta: hastaMes })),
     supabase.from("settings").select("key,value").in("key", ["full_ingreso_minimo", "bodega_full_desde_fecha", "bodega_descuento_auto"]),
     supabase.from("full_llegadas").select("fecha,colecta").gte("fecha", desdeMes).lte("fecha", hastaMes),
     supabase.from("bodega_envios_full").select("fecha,inventory_id,descontado,faltante,ignorado").gte("fecha", desdeMes).lte("fecha", hastaMes),
     // alertas: las del mes que se ve y las pendientes de los últimos 60 días
-    supabase.rpc("full_alertas", { p_desde: desdeMes < addDays(hoy, -60) ? desdeMes : addDays(hoy, -60), p_hasta: hastaMes > hoy ? hoy : hastaMes }),
+    leer(supabase.rpc("full_alertas", { p_desde: desdeMes < addDays(hoy, -60) ? desdeMes : addDays(hoy, -60), p_hasta: hastaMes > hoy ? hoy : hastaMes })),
   ]);
   if (ing.error) throw new Error(ing.error.message);
   const ingresos = (ing.data ?? []) as Ingreso[];

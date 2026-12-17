@@ -11,6 +11,7 @@ import { FormGasto } from "@/components/FormGasto";
 import { datosFormGasto } from "@/lib/gastos-datos";
 import { precioOroSugerido, type Movimiento } from "@/lib/gastos";
 import { ComoSaleUtilidad, type Utilidad } from "@/components/ComoSaleUtilidad";
+import { leer } from "@/lib/cache";
 
 export const dynamic = "force-dynamic";
 
@@ -29,16 +30,16 @@ export default async function ReportePage({ searchParams }: { searchParams: Prom
   const anterior = mesAnterior(mes);
   const supabase = await createClient();
   const [rep, oro, cfg, porMes, pub, cargos, gastosRes, directasRes, comprasRes, utilRes] = await Promise.all([
-    supabase.rpc("reporte_mensual", { p_mes: mes }),
+    leer(supabase.rpc("reporte_mensual", { p_mes: mes })),
     supabase.from("gold_prices").select("mes,proveedor,kilates,precio").in("mes", [mes, anterior]),
     supabase.from("settings").select("key,value").in("key", ["gastos_fijos"]),
-    supabase.rpc("ventas_por_mes", { p_meses: 13 }),
-    supabase.rpc("publicidad_mes", { p_mes: mes }),
-    supabase.rpc("cargos_ml_mes", { p_mes: mes }),
+    leer(supabase.rpc("ventas_por_mes", { p_meses: 13 })),
+    leer(supabase.rpc("publicidad_mes", { p_mes: mes })),
+    leer(supabase.rpc("cargos_ml_mes", { p_mes: mes })),
     supabase.from("gastos_mensuales").select("*").eq("mes", mes).order("id"),
     supabase.from("direct_sales").select("id,fecha,canal,cliente,precio_total,pagado,costo,estado,product_id,descripcion,products(name)").neq("estado", "cancelada").gte("fecha", mes).lt("fecha", mesSiguiente(mes)).order("fecha"),
     supabase.from("proveedor_movimientos").select("*, proveedores(nombre)").eq("tipo", "compra").gte("fecha", mes).lt("fecha", mesSiguiente(mes)).order("fecha"),
-    supabase.rpc("cierre_utilidad", { p_mes: mes }),
+    leer(supabase.rpc("cierre_utilidad", { p_mes: mes })),
   ]);
   if (rep.error) throw new Error(rep.error.message);
 

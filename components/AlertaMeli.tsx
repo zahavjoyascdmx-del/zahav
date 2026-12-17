@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { meliDesconectado, type EstadoMeli } from "@/lib/meli-conexion";
+import { leer } from "@/lib/cache";
 
 /** Aviso en el Resumen cuando Mercado Libre revocó el permiso o el token ya no se renueva. */
 export async function AlertaMeli() {
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("meli_conexion_estado");
+  const { data, error } = await leer(supabase.rpc("meli_conexion_estado"));
   if (error) return null;
   const e = data as EstadoMeli;
   if (!meliDesconectado(e)) return null;

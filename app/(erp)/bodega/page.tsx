@@ -5,6 +5,7 @@ import { AlertaCompras } from "@/components/AlertaCompras";
 import { addDays, fechaCorta, mxn, num, todayCdmx } from "@/lib/format";
 import { ordenSeccion } from "@/lib/reporte";
 import { BodegaProducto, type TallaBodega } from "./BodegaProducto";
+import { leer } from "@/lib/cache";
 
 export const dynamic = "force-dynamic";
 
@@ -21,13 +22,13 @@ export default async function BodegaPage({ searchParams }: { searchParams: Promi
   const supabase = await createClient();
   const [prods, vars, oro, snap, todasVars, stockRes, comprasRes] = await Promise.all([
     supabase.from("products").select("id,name,category,proveedor,kilates,grams,cost_fixed,active,sort_order,stock_amazon,pieza_menor").eq("active", true),
-    supabase.rpc("ventas_variantes_todas", { p_desde: desde, p_hasta: hoy }),
+    leer(supabase.rpc("ventas_variantes_todas", { p_desde: desde, p_hasta: hoy })),
     supabase.from("gold_prices").select("proveedor,kilates,precio").order("mes", { ascending: false }),
     supabase.from("meli_stock_snapshots").select("snapshot_date").order("snapshot_date", { ascending: false }).limit(1).maybeSingle(),
     // TODAS las tallas del catálogo (la consulta de ventas solo trae las que vendieron en 90 días)
     supabase.from("variants").select("id,product_id,color,talla").range(0, 4999),
     supabase.from("stock_bodega").select("variant_id,casa").range(0, 4999),
-    supabase.rpc("compras_sin_recibir", { p_dias: 0 }),
+    leer(supabase.rpc("compras_sin_recibir", { p_dias: 0 })),
   ]);
   if (vars.error) throw new Error(vars.error.message);
   const precios = (oro.data ?? []) as Oro[];

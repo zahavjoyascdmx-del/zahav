@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { addDays, fechaCorta, mxn, num, todayCdmx } from "@/lib/format";
+import { leer } from "@/lib/cache";
 
 const NIVEL: Record<string, string> = {
   green: "verde", "5_green": "verde", light_green: "verde claro", "4_light_green": "verde claro",
@@ -18,11 +19,11 @@ export async function PreguntasDelDia() {
   const mes = hoy.slice(0, 8) + "01";
   const supabase = await createClient();
   const [ventasAyer, util, rep, vars, prods] = await Promise.all([
-    supabase.rpc("ventas_resumen", { p_desde: ayer, p_hasta: ayer }),
-    supabase.rpc("cierre_utilidad", { p_mes: mes }),
-    supabase.from("meli_reputation").select("fecha,level_id,real_level,protection_end_date,reclamos_real_rate,demoras_real_rate,canceladas_real_rate,ventas_60").order("fecha", { ascending: false }).limit(1).maybeSingle(),
-    supabase.rpc("ventas_variantes_todas", { p_desde: addDays(hoy, -59), p_hasta: hoy }),
-    supabase.from("products").select("id,name").eq("active", true),
+    leer(supabase.rpc("ventas_resumen", { p_desde: ayer, p_hasta: ayer })),
+    leer(supabase.rpc("cierre_utilidad", { p_mes: mes })),
+    leer(supabase.from("meli_reputation").select("fecha,level_id,real_level,protection_end_date,reclamos_real_rate,demoras_real_rate,canceladas_real_rate,ventas_60").order("fecha", { ascending: false }).limit(1).maybeSingle()),
+    leer(supabase.rpc("ventas_variantes_todas", { p_desde: addDays(hoy, -59), p_hasta: hoy })),
+    leer(supabase.from("products").select("id,name").eq("active", true)),
   ]);
   const va = (ventasAyer.data?.[0] ?? null) as { venta: number; ordenes: number; piezas: number } | null;
   const u = util.data as { utilidad_final?: number; gastos_por_confirmar?: number } | null;

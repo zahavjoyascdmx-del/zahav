@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { addDays, fechaCorta, mxn, num, todayCdmx } from "@/lib/format";
+import { leer } from "@/lib/cache";
 
 export const dynamic = "force-dynamic";
 const RANGOS = [30, 90, 365];
@@ -15,8 +16,8 @@ export default async function ProductoPage({ params, searchParams }: { params: P
   const supabase = await createClient();
   const [prod, vars, stock] = await Promise.all([
     supabase.from("products").select("*").eq("id", Number(id)).maybeSingle(),
-    supabase.rpc("ventas_por_variante", { p_product_id: Number(id), p_desde: desde, p_hasta: hoy }),
-    supabase.rpc("stock_full_actual"),
+    leer(supabase.rpc("ventas_por_variante", { p_product_id: Number(id), p_desde: desde, p_hasta: hoy })),
+    leer(supabase.rpc("stock_full_actual")),
   ]);
   if (!prod.data) notFound();
   const stockByVariant = new Map<number, { available: number; in_transit: number }>();

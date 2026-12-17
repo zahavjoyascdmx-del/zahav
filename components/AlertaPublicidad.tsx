@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { mxn } from "@/lib/format";
+import { leer } from "@/lib/cache";
 
 export type PublicidadSinStock = {
   item_id: string; title: string; permalink: string | null; campaign_id: number; campaign_name: string;
@@ -12,7 +13,7 @@ export type PublicidadSinStock = {
 /** Aviso: anuncios de Product Ads cuya publicación se quedó sin piezas en Full. Para apagar el anuncio o la campaña. */
 export async function AlertaPublicidad() {
   const supabase = await createClient();
-  const { data } = await supabase.rpc("publicidad_sin_stock");
+  const { data } = await leer(supabase.rpc("publicidad_sin_stock"));
   const filas = (data ?? []) as PublicidadSinStock[];
   if (!filas.length) return null;
   const activos = filas.filter((f) => f.ad_status === "active");

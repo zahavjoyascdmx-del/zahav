@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { fechaCorta, mxn, num } from "@/lib/format";
 import { BuscarFilas } from "@/components/BuscarFilas";
 import { TablaPorPaginas } from "@/components/TablaPorPaginas";
+import { leer } from "@/lib/cache";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +28,7 @@ export default async function RegresosPage() {
   const desde = "2026-10-12";
   const supabase = await createClient();
   const [reg, prods, oro, its] = await Promise.all([
-    supabase.rpc("full_regresos", { p_desde: desde }),
+    leer(supabase.rpc("full_regresos", { p_desde: desde })),
     supabase.from("products").select("id,grams,cost_fixed,kilates,proveedor"),
     supabase.from("gold_prices").select("proveedor,kilates,precio,mes").order("mes", { ascending: false }),
     supabase.from("meli_items").select("item_id,product_id").range(0, 4999),

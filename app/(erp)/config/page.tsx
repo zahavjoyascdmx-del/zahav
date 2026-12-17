@@ -6,6 +6,7 @@ import type { Negocio } from "@/lib/directas";
 import { borrarMovPrestamo, borrarPrestamo, crearPrestamo, guardarNegocio, movimientoPrestamo } from "./actions";
 import { fechaCorta, fechaHora, mxn, todayCdmx } from "@/lib/format";
 import { meliDesconectado, urlRegreso, type EstadoMeli } from "@/lib/meli-conexion";
+import { leer } from "@/lib/cache";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +24,7 @@ export default async function ConfigPage({ searchParams }: { searchParams: Promi
   ]);
   const errores = (erroresRes.data ?? []) as { id: number; created_at: string; origen: string; pagina: string | null; mensaje: string | null; digest: string | null; dispositivo: string | null }[];
   const prestamos = (prestRes.data ?? []) as Prestamo[];
-  const { data: meliData, error: meliErr } = await supabase.rpc("meli_conexion_estado");
+  const { data: meliData, error: meliErr } = await leer(supabase.rpc("meli_conexion_estado"));
   const estadoMeli = meliErr ? null : (meliData as EstadoMeli);
   const regreso = await urlRegreso();
   const movsPrest = (movPrestRes.data ?? []) as MovPrestamo[];

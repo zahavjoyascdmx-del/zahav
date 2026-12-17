@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
+import { leer } from "@/lib/cache";
 import { fechaHora } from "@/lib/format";
 import { RefrescarAlVolver } from "@/components/RefrescarAlVolver";
 
@@ -20,23 +21,23 @@ function hace(iso: string): string {
  */
 export async function DatosAlDia() {
   const sb = await createClient();
-  const ultimo = (tabla: string) => sb.from(tabla).select("synced_at").order("synced_at", { ascending: false }).limit(1).maybeSingle();
+  const ultimo = (tabla: string) => leer(sb.from(tabla).select("synced_at").order("synced_at", { ascending: false }).limit(1).maybeSingle());
   const hoy = new Date(Date.now() - 6 * 3600_000).toISOString().slice(0, 10);
   const mesAnterior = new Date(Date.UTC(Number(hoy.slice(0, 4)), Number(hoy.slice(5, 7)) - 2, 1)).toISOString().slice(0, 10);
   const [ordenes, stock, opsOk, opsUlt, pend, reclamos, ads, fact, factAnt, excl] = await Promise.all([
     ultimo("meli_orders"),
     // La foto de stock no guarda hora: se toma la última corrida que sí la trajo.
-    sb.from("sync_runs").select("finished_at").not("stats->stock", "is", null).neq("stats->>stock", "0").order("id", { ascending: false }).limit(1).maybeSingle(),
+    leer(sb.from("sync_runs").select("finished_at").not("stats->stock", "is", null).neq("stats->>stock", "0").order("id", { ascending: false }).limit(1).maybeSingle()),
     // Operaciones: la última corrida que pudo consultar todos los inventarios (sin pendientes por el límite de ML).
-    sb.from("sync_runs").select("finished_at").eq("stats->>operations_pendientes", "0").order("id", { ascending: false }).limit(1).maybeSingle(),
+    leer(sb.from("sync_runs").select("finished_at").eq("stats->>operations_pendientes", "0").order("id", { ascending: false }).limit(1).maybeSingle()),
     ultimo("meli_stock_operations"),
-    sb.from("settings").select("value").eq("key", "full_ops_pendientes").maybeSingle(),
-    sb.from("sync_runs").select("finished_at").like("kind", "claims_%").not("stats->reclamos_sincronizados", "is", null).order("id", { ascending: false }).limit(1).maybeSingle(),
+    leer(sb.from("settings").select("value").eq("key", "full_ops_pendientes").maybeSingle()),
+    leer(sb.from("sync_runs").select("finished_at").like("kind", "claims_%").not("stats->reclamos_sincronizados", "is", null).order("id", { ascending: false }).limit(1).maybeSingle()),
     ultimo("meli_ads_daily"),
     ultimo("meli_billing_periods"),
     // Mes que se está cerrando: los primeros 10 días del mes, el anterior todavía recibe cargos.
-    sb.from("meli_billing_periods").select("synced_at,unpaid_amount").eq("period_key", mesAnterior).maybeSingle(),
-    sb.from("settings").select("value").eq("key", "full_ops_excluidos").maybeSingle(),
+    leer(sb.from("meli_billing_periods").select("synced_at,unpaid_amount").eq("period_key", mesAnterior).maybeSingle()),
+    leer(sb.from("settings").select("value").eq("key", "full_ops_excluidos").maybeSingle()),
   ]);
   const excluidos = ((excl.data?.value as { inventory_id?: string }[] | null) ?? []).map((x) => x.inventory_id ?? String(x));
   const nPend = Object.keys((pend.data?.value as Record<string, string>) ?? {}).filter((k) => !excluidos.includes(k)).length;
