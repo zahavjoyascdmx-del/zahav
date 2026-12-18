@@ -75,7 +75,9 @@ async function getToken(): Promise<string> {
   if (c.access_token && c.expires_at && new Date(c.expires_at).getTime() - Date.now() > 5 * 60_000) {
     return c.access_token;
   }
-  return await refreshToken();
+  // refreshOnce: con 5-6 consultas en paralelo, cada una leía las credenciales de la base y podía gastar dos veces
+  // el refresh_token (es de un solo uso).
+  return await refreshOnce();
 }
 
 let refreshing: Promise<string> | null = null;
