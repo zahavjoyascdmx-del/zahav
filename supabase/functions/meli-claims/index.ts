@@ -49,7 +49,16 @@ async function refreshToken(): Promise<string> {
 async function getToken(): Promise<string> {
   const c = creds ?? (await loadCreds());
   if (c.access_token && c.expires_at && new Date(c.expires_at).getTime() - Date.now() > 5 * 60_000) return c.access_token;
-  return await refreshToken();
+  return await refreshOnce();
+}
+/**
+ * Una sola renovación a la vez: con varias consultas en paralelo, cada una leía las credenciales (una llamada a la
+ * base por consulta) y podía gastar dos veces el refresh_token, que es de un solo uso.
+ */
+let refreshing: Promise<string> | null = null;
+function refreshOnce() {
+  if (!refreshing) refreshing = refreshToken().finally(() => (refreshing = null));
+  return refreshing;
 }
 
 /** Re-autorización: canjea el code (TG-...) que ML pone en la URL de retorno y guarda los tokens nuevos (con los permisos actuales de la app). */
@@ -84,7 +93,7 @@ async function meli(method: string, path: string, body?: unknown, attempt = 0): 
     headers: { Authorization: "Bearer " + token, Accept: "application/json", ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  if (res.status === 401 && attempt === 0) { await refreshToken(); return meli(method, path, body, 1); }
+  if (res.status === 401 && attempt === 0) { await refreshOnce(); return meli(method, path, body, 1); }
   if ((res.status === 429 || res.status >= 500) && attempt < 3 && method === "GET") { await sleep(800 * (attempt + 1)); return meli(method, path, body, attempt + 1); }
   const text = await res.text();
   if (!res.ok) throw new MeliError(res.status, path, text);
@@ -133,7 +142,7 @@ function sellerActions(c: Any): Any[] {
   return p?.available_actions ?? [];
 }
 
-async function claimIds(stats: Any): Promise<number[]> {
+async function claimIds(stats: Any, closed: Set<number>): Promise<number[]> {
   const ids = new Set<number>();
   // 1) Abiertos (todos) y 2) recientes, por la búsqueda de la API.
   // La doc recomienda filtrar siempre por el vendedor como respondent (status=opened solo es caro y pega con el rate limit).
@@ -155,17 +164,62 @@ async function claimIds(stats: Any): Promise<number[]> {
   }
   // 3) Los que traen las órdenes (mediations) y aún no tenemos o siguen abiertos.
   const { data: ords } = await sb.from("meli_orders").select("raw->mediations").gte("date_created", new Date(Date.now() - 90 * 86400_000).toISOString()).not("raw->mediations", "is", null);
-  const { data: known } = await sb.from("meli_claims").select("claim_id,status");
-  const closed = new Set((known ?? []).filter((k) => k.status === "closed").map((k) => Number(k.claim_id)));
   for (const o of (ords ?? []) as Any[]) for (const m of (o.mediations ?? [])) if (m?.id && !closed.has(Number(m.id))) ids.add(Number(m.id));
   stats.reclamos_encontrados = ids.size;
   return [...ids];
 }
 
-async function syncClaim(id: number, prev: Map<number, string>) {
+// ---------------------------------------------------------------- escribir solo lo que cambió
+// Antes cada reclamo abierto costaba 3 llamadas a la base cada 30 min (buscar la orden, reescribir el reclamo y
+// reescribir el envío) aunque nada hubiera cambiado. Ahora: una lectura en bloque de lo guardado, se compara, y
+// solo lo que cambió se escribe en un upsert por tabla.
+const LOTE = 200;
+/** JSON con las llaves ordenadas: jsonb no conserva el orden de las llaves, así que se compara de esta forma. */
+function canonico(x: unknown): string {
+  if (Array.isArray(x)) return "[" + x.map(canonico).join(",") + "]";
+  if (x && typeof x === "object") {
+    return "{" + Object.keys(x).sort().map((k) => JSON.stringify(k) + ":" + canonico((x as Any)[k])).join(",") + "}";
+  }
+  return JSON.stringify(x ?? null); // NaN e Infinity se guardan como null, igual que aquí
+}
+const escalar = (x: unknown) => (x == null || (typeof x === "number" && !Number.isFinite(x)) ? null : String(x));
+const fecha = (x: unknown) => (x == null ? null : Date.parse(String(x)));
+const CLAIM_FECHAS = ["incentive_due_date", "due_date", "last_message_at", "date_created", "last_updated"];
+const CLAIM_JSON = ["seller_actions", "resolution", "related_entities", "returns", "messages", "raw"];
+const CLAIM_COLS = [
+  "claim_id", "order_id", "resource", "type", "stage", "status", "reason_id", "reason_name", "reason_detail", "fulfilled",
+  "affects_reputation", "has_incentive", "incentive_due_date", "seller_actions", "due_date", "action_responsible",
+  "detail_title", "detail_description", "resolution", "related_entities", "returns", "messages", "last_message_at",
+  "last_message_role", "date_created", "last_updated", "raw",
+];
+/** ¿El reclamo guardado es igual al nuevo en todas las columnas que se escriben (menos synced_at)? */
+function mismoReclamo(a: Any, b: Any) {
+  return CLAIM_COLS.every((k) =>
+    CLAIM_FECHAS.includes(k) ? fecha(a[k]) === fecha(b[k]) : CLAIM_JSON.includes(k) ? canonico(a[k]) === canonico(b[k]) : escalar(a[k]) === escalar(b[k])
+  );
+}
+
+/** Upsert por lotes; si un lote falla, se reintenta fila por fila para que un reclamo malo no tumbe a los demás. */
+async function upsertLotes(table: string, rows: Any[], key: string, onError: (row: Any, msg: string) => void) {
+  for (let i = 0; i < rows.length; i += LOTE) {
+    const lote = rows.slice(i, i + LOTE);
+    const { error } = await sb.from(table).upsert(lote, { onConflict: key });
+    if (!error) continue;
+    if (lote.length === 1) { onError(lote[0], error.message); continue; }
+    for (const r of lote) {
+      const { error: e } = await sb.from(table).upsert(r, { onConflict: key });
+      if (e) onError(r, e.message);
+    }
+  }
+}
+
+type Leido = { id: number; c: Any; row: Any; shipRes: number | null };
+
+/** Lo que antes hacía syncClaim con la API de ML (sin tocar la base): el reclamo y sus partes, ya armado como fila. */
+async function leerClaim(id: number, prev: Map<number, string>): Promise<Leido | null> {
   const c = await get(`/post-purchase/v1/claims/${id}`);
   // Un reclamo cerrado que ya teníamos cerrado no cambia: no gastar llamadas.
-  if (c.status === "closed" && prev.get(id) === "closed") return;
+  if (c.status === "closed" && prev.get(id) === "closed") return null;
   const [aff, det, msgs, rs, rets] = await Promise.all([
     getOpt(`/post-purchase/v1/claims/${id}/affects-reputation`).catch(() => null),
     getOpt(`/post-purchase/v1/claims/${id}/detail`).catch(() => null),
@@ -178,15 +232,10 @@ async function syncClaim(id: number, prev: Map<number, string>) {
   const messages: Any[] = Array.isArray(msgs) ? msgs : (msgs?.data ?? msgs?.messages ?? []);
   messages.sort((a, b) => String(a.date_created).localeCompare(String(b.date_created)));
   const last = messages[messages.length - 1];
-  let orderId: number | null = c.resource === "order" || !c.resource ? Number(c.resource_id) : null;
-  // Reclamos sobre un envío: se ligan a la orden de ese envío.
-  if (!orderId && c.resource === "shipment" && c.resource_id) {
-    const { data: o } = await sb.from("meli_orders").select("order_id").eq("shipping_id", Number(c.resource_id))
-      .order("order_id", { ascending: true }).limit(1).maybeSingle();
-    orderId = o?.order_id ? Number(o.order_id) : null;
-  }
-
-  const { error } = await sb.from("meli_claims").upsert({
+  const orderId: number | null = c.resource === "order" || !c.resource ? Number(c.resource_id) : null;
+  // Reclamos sobre un envío: se ligan a la orden de ese envío (se resuelve después, en una sola consulta).
+  const shipRes = !orderId && c.resource === "shipment" && c.resource_id ? Number(c.resource_id) : null;
+  const row = {
     claim_id: id, order_id: orderId, resource: c.resource ?? null, type: c.type ?? null, stage: c.stage ?? null, status: c.status ?? null,
     reason_id: c.reason_id ?? null, reason_name: rs?.name ?? null, reason_detail: rs?.detail ?? null, fulfilled: c.fulfilled ?? null,
     affects_reputation: aff?.affects_reputation ?? null, has_incentive: aff?.has_incentive ?? null, incentive_due_date: aff?.due_date ?? null,
@@ -195,30 +244,113 @@ async function syncClaim(id: number, prev: Map<number, string>) {
     resolution: c.resolution ?? null, related_entities: c.related_entities ?? null, returns: rets,
     messages: messages.slice(-60), last_message_at: last?.date_created ?? null, last_message_role: last?.sender_role ?? null,
     date_created: c.date_created ?? null, last_updated: c.last_updated ?? null, raw: c, synced_at: new Date().toISOString(),
-  });
-  if (error) throw new Error(`meli_claims ${id}: ${error.message}`);
+  };
+  return { id, c, row, shipRes };
+}
 
-  // Envío fresco de la orden: el estado y la fecha de entrega son la evidencia principal.
-  if (orderId && c.status === "opened") {
-    const { data: o } = await sb.from("meli_orders").select("shipping_id").eq("order_id", orderId).maybeSingle();
-    if (o?.shipping_id) {
-      const s = await getOpt(`/shipments/${o.shipping_id}`).catch(() => null);
-      if (s) {
-        await sb.from("meli_shipments").update({
-          status: s.status ?? null, substatus: s.substatus ?? null,
-          // undefined = no tocar la columna si ML no trae el dato
-          date_shipped: s.status_history?.date_shipped ?? undefined, date_delivered: s.status_history?.date_delivered ?? undefined,
-          synced_at: new Date().toISOString(),
-        }).eq("shipment_id", o.shipping_id);
-      }
+/**
+ * Sincroniza un grupo de reclamos. Llamadas a la base, sin importar cuántos reclamos sean: 1 lectura de órdenes,
+ * 1 de reclamos guardados, 1 de envíos guardados, y un upsert por tabla solo si algo cambió.
+ * Devuelve cuántos reclamos quedaron bien (igual que antes: los cerrados sin cambio también cuentan).
+ */
+async function syncClaimsLote(ids: number[], prev: Map<number, string>, errors: string[], maxErr: number, minTime: number): Promise<number> {
+  // 1) API de ML, 4 a la vez (igual que antes).
+  const leidos: Leido[] = [];
+  let ok = 0, i = 0;
+  const workers = Array.from({ length: 4 }, async () => {
+    while (i < ids.length && timeLeft() > minTime) {
+      const id = ids[i++];
+      try {
+        const l = await leerClaim(id, prev);
+        if (l) leidos.push(l); else ok++;
+      } catch (e) { errors.push(String(e).slice(0, maxErr)); }
+    }
+  });
+  await Promise.all(workers);
+  if (!leidos.length) return ok;
+
+  // 2) Órdenes: la de cada reclamo sobre un envío (la de menor order_id) y el envío de cada orden, en una consulta.
+  const porEnvio = [...new Set(leidos.map((l) => l.shipRes).filter((x): x is number => x != null))];
+  const abiertas = [...new Set(leidos.filter((l) => l.c.status === "opened" && l.row.order_id).map((l) => Number(l.row.order_id)))];
+  const filtros = [abiertas.length ? `order_id.in.(${abiertas.join(",")})` : "", porEnvio.length ? `shipping_id.in.(${porEnvio.join(",")})` : ""].filter(Boolean);
+  // Las órdenes que trae el filtro por envío también dejan su envío en envioDeOrden (es el mismo shipping_id).
+  const envioDeOrden = new Map<number, number | null>();
+  const ordenDeEnvio = new Map<number, number>();
+  let sinOrdenes = false;
+  if (filtros.length) {
+    const { data: ords, error } = await sb.from("meli_orders").select("order_id,shipping_id").or(filtros.join(",")).order("order_id", { ascending: true });
+    if (error) {
+      // Sin esta lectura no se sabe la orden de los reclamos sobre envío: esos no se escriben (no pisar su order_id con null)
+      // y no se refrescan envíos; lo demás sigue.
+      sinOrdenes = true;
+      errors.push(("órdenes de los reclamos: " + error.message).slice(0, maxErr));
+    }
+    for (const o of ords ?? []) {
+      envioDeOrden.set(Number(o.order_id), o.shipping_id ?? null);
+      if (o.shipping_id != null && !ordenDeEnvio.has(Number(o.shipping_id))) ordenDeEnvio.set(Number(o.shipping_id), Number(o.order_id));
     }
   }
+  for (const l of leidos) if (l.shipRes != null) l.row.order_id = ordenDeEnvio.get(l.shipRes) ?? null;
+  const aEscribir = sinOrdenes ? leidos.filter((l) => l.shipRes == null) : leidos;
+
+  // 3) Reclamos: leer lo guardado de estos ids y escribir solo los que cambiaron.
+  // Si la lectura falla, se escriben todos (como antes): nunca se deja de escribir algo por no poder comparar.
+  const { data: guardados } = await sb.from("meli_claims").select(CLAIM_COLS.join(",")).in("claim_id", aEscribir.map((l) => l.id));
+  const actual = new Map(((guardados ?? []) as Any[]).map((g) => [Number(g.claim_id), g]));
+  const cambiaron = aEscribir.filter((l) => !(actual.has(l.id) && mismoReclamo(actual.get(l.id), l.row)));
+  const fallidos = new Set<number>();
+  await upsertLotes("meli_claims", cambiaron.map((l) => l.row), "claim_id", (r, msg) => {
+    fallidos.add(Number(r.claim_id));
+    errors.push(`meli_claims ${r.claim_id}: ${msg}`.slice(0, maxErr));
+  });
+  const buenos = aEscribir.filter((l) => !fallidos.has(l.id));
+  ok += buenos.length;
+
+  // 4) Envío fresco de la orden de cada reclamo abierto: el estado y la fecha de entrega son la evidencia principal.
+  const envios = sinOrdenes ? [] : [...new Set(buenos.filter((l) => l.c.status === "opened" && l.row.order_id)
+    .map((l) => envioDeOrden.get(Number(l.row.order_id))).filter((x): x is number => x != null).map(Number))];
+  const frescos = new Map<number, Any>();
+  let j = 0;
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    while (j < envios.length && timeLeft() > 3_000) {
+      const sid = envios[j++];
+      const s = await getOpt(`/shipments/${sid}`).catch(() => null);
+      if (s) frescos.set(sid, s);
+    }
+  }));
+  let enviosEscritos = 0;
+  if (frescos.size) {
+    const { data: gs, error: eS } = await sb.from("meli_shipments").select("shipment_id,status,substatus,date_shipped,date_delivered")
+      .in("shipment_id", [...frescos.keys()]);
+    if (eS) { errors.push(("envíos de reclamos: " + eS.message).slice(0, maxErr)); return ok; }
+    const filas: Any[] = [];
+    // Antes era un UPDATE: un envío que no está en la tabla no se crea, y si ML no trae la fecha se deja la guardada.
+    for (const g of gs ?? []) {
+      const s = frescos.get(Number(g.shipment_id));
+      const nuevo = {
+        shipment_id: g.shipment_id, status: s.status ?? null, substatus: s.substatus ?? null,
+        date_shipped: s.status_history?.date_shipped ?? g.date_shipped, date_delivered: s.status_history?.date_delivered ?? g.date_delivered,
+      };
+      const igual = escalar(nuevo.status) === escalar(g.status) && escalar(nuevo.substatus) === escalar(g.substatus) &&
+        fecha(nuevo.date_shipped) === fecha(g.date_shipped) && fecha(nuevo.date_delivered) === fecha(g.date_delivered);
+      if (!igual) filas.push({ ...nuevo, synced_at: new Date().toISOString() });
+    }
+    // Columnas sueltas: el upsert solo toca estas (el resto del envío, p. ej. raw y costos, no se pisa).
+    await upsertLotes("meli_shipments", filas, "shipment_id", (r, msg) => errors.push(`meli_shipments ${r.shipment_id}: ${msg}`.slice(0, maxErr)));
+    enviosEscritos = filas.length;
+  }
+  console.log(JSON.stringify({ reclamos_leidos: leidos.length, reclamos_escritos: cambiaron.length - fallidos.size, envios_revisados: frescos.size, envios_escritos: enviosEscritos }));
+  return ok;
 }
 
 async function syncClaims(stats: Any, errors: string[]) {
+  // Una sola lectura de los reclamos guardados (antes eran dos: una en claimIds y otra aquí).
+  const { data: known } = await sb.from("meli_claims").select("claim_id,status");
+  const prev = new Map((known ?? []).map((k) => [Number(k.claim_id), String(k.status)]));
+  const closed = new Set([...prev].filter(([, s]) => s === "closed").map(([id]) => id));
   let ids: number[];
   try {
-    ids = await claimIds(stats);
+    ids = await claimIds(stats, closed);
   } catch (e) {
     if (e instanceof MeliError && e.status === 403) {
       await setEstado("sin_permiso");
@@ -227,16 +359,7 @@ async function syncClaims(stats: Any, errors: string[]) {
     }
     throw e;
   }
-  const { data: known } = await sb.from("meli_claims").select("claim_id,status");
-  const prev = new Map((known ?? []).map((k) => [Number(k.claim_id), String(k.status)]));
-  let ok = 0, i = 0;
-  const workers = Array.from({ length: 4 }, async () => {
-    while (i < ids.length && timeLeft() > 8_000) {
-      const id = ids[i++];
-      try { await syncClaim(id, prev); ok++; } catch (e) { errors.push(String(e).slice(0, 300)); }
-    }
-  });
-  await Promise.all(workers);
+  const ok = await syncClaimsLote(ids, prev, errors, 300, 8_000);
   stats.reclamos_sincronizados = ok;
   await setEstado(errors.length && !ok ? "error" : "ok");
 }
@@ -325,7 +448,7 @@ async function runActions(stats: Any, errors: string[]) {
     touched.add(Number(a.claim_id));
   }
   // Refrescar los reclamos tocados para ver el nuevo estado y plazos.
-  for (const id of touched) { try { await syncClaim(id, new Map()); } catch (e) { errors.push(String(e).slice(0, 200)); } }
+  if (touched.size) { try { await syncClaimsLote([...touched], new Map(), errors, 200, 0); } catch (e) { errors.push(String(e).slice(0, 200)); } }
   stats.acciones = done;
 }
 
