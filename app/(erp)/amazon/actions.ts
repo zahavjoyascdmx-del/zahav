@@ -32,6 +32,7 @@ export async function guardarAjustes(fd: FormData) {
     precio_base: base === "lista" || base === "promo" ? base : null,
     aumento_pct: Number.isFinite(pct) && pct >= 0 && pct <= 100 ? pct : 10,
     canal,
+    igualar: fd.get("igualar") === "bajo" ? "bajo" : fd.get("igualar") === "no" ? null : "alto",
   };
   const { error } = await supabase.from("settings").upsert({ key: "amazon", value, updated_at: new Date().toISOString() });
   if (error) volverConError(`${RUTA}#ajustes`, error);

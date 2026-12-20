@@ -13,7 +13,7 @@ type Fila = {
   estado: string; problemas: { nivel?: string; mensaje?: string; campo?: string }[] | null; item_id: string | null;
 };
 type Estado = { conectado: boolean; seller_id: string | null; guardado: string | null; ultima: { accion: string; status: string; fin: string | null; error: string | null } | null } | null;
-type Ajustes = { precio_base?: "lista" | "promo" | null; aumento_pct?: number; canal?: string };
+type Ajustes = { precio_base?: "lista" | "promo" | null; aumento_pct?: number; canal?: string; igualar?: "alto" | "bajo" | null };
 
 const ESTADOS: Record<string, { label: string; tag: string }> = {
   pendiente: { label: "Falta subir", tag: "neutral" },
@@ -136,6 +136,13 @@ export default async function AmazonPage({ searchParams }: { searchParams: Promi
               <select name="canal" defaultValue={aj.canal ?? "DEFAULT"}>
                 <option value="DEFAULT">Yo envío (stock de Bodega)</option>
                 <option value="AMAZON_NA">Logística de Amazon (FBA)</option>
+              </select>
+            </label>
+            <label className="wide">Tallas de una misma publicación con precio distinto
+              <select name="igualar" defaultValue={aj.igualar ?? "no"}>
+                <option value="alto">Todas al precio más alto</option>
+                <option value="bajo">Todas al precio más bajo</option>
+                <option value="no">Cada talla con su precio</option>
               </select>
             </label>
             <div style={{ gridColumn: "1 / -1" }}><BotonEnviar>Guardar y recalcular precios</BotonEnviar></div>
