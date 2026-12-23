@@ -164,63 +164,97 @@ async function syncItems(stats: Json, errors: string[]) {
     }
   }
   const all = [...ids];
+  // ML dejó de aceptar /items?ids=... (410 desde el 21-dic-2026): se lee cada publicación con /items/{id},
+  // pocas a la vez, y se guarda por lotes de 50 (el raw de cada publicación pesa).
+  const itemRows: Json[] = [];
+  const varRows: Json[] = [];
   let items = 0;
   let variations = 0;
-  const batches: string[][] = [];
-  for (let i = 0; i < all.length; i += 20) batches.push(all.slice(i, i + 20));
-  await pool(batches, 4, async (batch) => {
-    const r = await meli(`/items?ids=${batch.join(",")}&include_attributes=all`);
-    const itemRows: Json[] = [];
-    const varRows: Json[] = [];
-    for (const e of r ?? []) {
-      if (e?.code !== 200 || !e.body) continue;
-      const b = e.body;
-      itemRows.push({
+  let fallidos = 0;
+  let omitidos = 0; // ML respondió 404/403: antes el multiget las saltaba sin avisar
+  const guardar = async () => {
+    const its = itemRows.splice(0);
+    const vs = varRows.splice(0);
+    for (let i = 0; i < its.length; i += 50) await upsert("meli_items", its.slice(i, i + 50));
+    await upsert("meli_variations", vs);
+    items += its.length;
+    variations += vs.length;
+  };
+  await pool(all, 4, async (id) => {
+    let b;
+    try {
+      b = await itemGet(`/items/${id}?include_attributes=all`);
+    } catch (e) {
+      if (!(e instanceof QuotaError)) throw e;
+      fallidos++;
+      return;
+    }
+    if (!b?.id) { omitidos++; return; }
+    itemRows.push({
+      item_id: b.id,
+      title: b.title,
+      status: b.status,
+      sub_status: b.sub_status ?? [],
+      permalink: b.permalink,
+      thumbnail: b.thumbnail,
+      category_id: b.category_id,
+      listing_type: b.listing_type_id,
+      logistic_type: b.shipping?.logistic_type ?? null,
+      price: b.price,
+      currency: b.currency_id,
+      available_quantity: b.available_quantity,
+      sold_quantity: b.sold_quantity,
+      seller_sku: attrValue(b.attributes, "SELLER_SKU") ?? b.seller_custom_field ?? null,
+      has_variations: (b.variations ?? []).length > 0,
+      inventory_id: b.inventory_id ?? null,
+      date_created: b.date_created,
+      last_updated: b.last_updated,
+      raw: b,
+      synced_at: new Date().toISOString(),
+    });
+    for (const v of b.variations ?? []) {
+      const ct = colorTalla(v.attribute_combinations);
+      varRows.push({
+        variation_id: v.id,
         item_id: b.id,
-        title: b.title,
-        status: b.status,
-        sub_status: b.sub_status ?? [],
-        permalink: b.permalink,
-        thumbnail: b.thumbnail,
-        category_id: b.category_id,
-        listing_type: b.listing_type_id,
-        logistic_type: b.shipping?.logistic_type ?? null,
-        price: b.price,
-        currency: b.currency_id,
-        available_quantity: b.available_quantity,
-        sold_quantity: b.sold_quantity,
-        seller_sku: attrValue(b.attributes, "SELLER_SKU") ?? b.seller_custom_field ?? null,
-        has_variations: (b.variations ?? []).length > 0,
-        inventory_id: b.inventory_id ?? null,
-        date_created: b.date_created,
-        last_updated: b.last_updated,
-        raw: b,
+        color: ct.color,
+        talla: ct.talla,
+        seller_sku: attrValue(v.attributes, "SELLER_SKU") ?? v.seller_custom_field ?? null,
+        price: v.price,
+        available_quantity: v.available_quantity,
+        sold_quantity: v.sold_quantity,
+        inventory_id: v.inventory_id ?? null,
+        attributes: v.attribute_combinations ?? [],
         synced_at: new Date().toISOString(),
       });
-      for (const v of b.variations ?? []) {
-        const ct = colorTalla(v.attribute_combinations);
-        varRows.push({
-          variation_id: v.id,
-          item_id: b.id,
-          color: ct.color,
-          talla: ct.talla,
-          seller_sku: attrValue(v.attributes, "SELLER_SKU") ?? v.seller_custom_field ?? null,
-          price: v.price,
-          available_quantity: v.available_quantity,
-          sold_quantity: v.sold_quantity,
-          inventory_id: v.inventory_id ?? null,
-          attributes: v.attribute_combinations ?? [],
-          synced_at: new Date().toISOString(),
-        });
-      }
     }
-    await upsert("meli_items", itemRows);
-    await upsert("meli_variations", varRows);
-    items += itemRows.length;
-    variations += varRows.length;
+    if (itemRows.length >= 50) await guardar();
   }, errors);
+  await guardar();
   stats.items = items;
   stats.variations = variations;
+  if (omitidos) stats.items_omitidos = omitidos;
+  if (fallidos) {
+    stats.items_fallidos = fallidos;
+    errors.push(`publicaciones: ${fallidos} no se pudieron leer (ML responde límite de consultas); se reintentan mañana`);
+  }
+}
+
+// 429 de ML al leer publicaciones: esperar y reintentar (2 s, 5 s, 12 s) en vez de fallar.
+const ITEM_BACKOFF_MS = [2_000, 5_000, 12_000];
+// deno-lint-ignore no-explicit-any
+async function itemGet(path: string): Promise<any> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await meli(path, 3); // attempt=3: sin los reintentos cortos genéricos; el 429 se maneja aquí
+    } catch (e) {
+      const msg = String(e);
+      if (!(msg.includes("MELI 429") || /MELI 5\d\d/.test(msg))) throw e;
+      const backoff = ITEM_BACKOFF_MS[attempt];
+      if (backoff === undefined || timeLeft() < backoff + 15_000) throw new QuotaError(msg.slice(0, 200));
+      await sleep(backoff + Math.floor(Math.random() * 500));
+    }
+  }
 }
 
 // ---------------------------------------------------------------- stock Full
