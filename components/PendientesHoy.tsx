@@ -1,11 +1,10 @@
 import Link from "next/link";
 import { diasDeVenta, motivoLiquidar, type SugeridaLiq } from "@/lib/liquidacion";
-import { createClient } from "@/lib/supabase/server";
-import { addDays, fechaCorta, mxn, num, todayCdmx } from "@/lib/format";
+import { addDays, fechaCorta, mxn, num } from "@/lib/format";
 import { estadoCuenta, type Movimiento } from "@/lib/gastos";
-import { mesAnterior, nombreMes } from "@/lib/reporte";
+import { nombreMes } from "@/lib/reporte";
 import { folio } from "@/lib/directas";
-import { unaVezPorVentana, leer } from "@/lib/cache";
+import { fechasInicio, panelPendientes, parte } from "@/lib/panel-inicio";
 
 type Item = { key: string; urgente: boolean; texto: string; detalle?: string; href: string; accion: string };
 
@@ -14,32 +13,28 @@ type Item = { key: string; urgente: boolean; texto: string; detalle?: string; hr
  * Solo datos reales; si no hay nada pendiente no se muestra.
  */
 export async function PendientesHoy() {
-  const hoy = todayCdmx();
-  const dia = Number(hoy.slice(8, 10));
-  const mesActual = hoy.slice(0, 8) + "01";
-  const supabase = await createClient();
-  // Precio del oro: solo al cierre de mes (el dueño lo calcula a fin de mes). Del 28 en adelante revisa el mes actual; del 1 al 7, el anterior.
-  const mesOro = dia >= 28 ? mesActual : dia <= 7 ? mesAnterior(mesActual) : null;
-  // Gastos: en los primeros 5 días se revisa el mes anterior.
-  const mesGastos = dia <= 5 ? mesAnterior(mesActual) : mesActual;
+  // Precio del oro solo al cierre de mes (del 28 en adelante el mes actual; del 1 al 7, el anterior) y gastos del
+  // mes anterior en los primeros 5 días: las reglas están en fechasInicio().
+  const { hoy, dia, mesActual, mesOro, mesGastos } = fechasInicio();
 
-  // Crea los gastos fijos del mes si faltan (idempotente): basta revisarlo una vez cada 5 minutos, no en cada visita.
-  await unaVezPorVentana(`gastos-recurrentes ${mesActual}`, () => supabase.rpc("generar_gastos_recurrentes", { p_mes: mesActual }));
-  const { data: porConfirmar } = await leer(supabase.from("gastos_mensuales").select("monto").eq("por_confirmar", true).lte("mes", mesActual));
-  const [sinRecibir, movsRes, directasRes, disputasRes, margenesRes, oroRes, gastosRes, fullRes, pubRes, tallasRes, liqRes] = await Promise.all([
-    leer(supabase.rpc("compras_sin_recibir", { p_dias: 2 })),
-    leer(supabase.from("proveedor_movimientos").select("*, proveedores(nombre)").order("fecha").order("id").limit(5000)),
-    leer(supabase.from("direct_sales").select("id,cliente,precio_total,pagado,estado,entrega_estimada").not("estado", "in", "(cancelada,cotizacion)")),
+  // Todo sale de una sola consulta (ver lib/panel-inicio.ts); cada parte tiene su consulta de respaldo.
+  const panel = panelPendientes();
+  const [confirmarRes, sinRecibir, movsRes, directasRes, disputasRes, margenesRes, oroRes, gastosRes, fullRes, pubRes, tallasRes, liqRes] = await Promise.all([
+    parte(panel, "por_confirmar", (sb) => sb.from("gastos_mensuales").select("monto").eq("por_confirmar", true).lte("mes", mesActual)),
+    parte(panel, "sin_recibir", (sb) => sb.rpc("compras_sin_recibir", { p_dias: 2 })),
+    parte(panel, "movimientos", (sb) => sb.from("proveedor_movimientos").select("*, proveedores(nombre)").order("fecha").order("id").limit(5000)),
+    parte(panel, "directas", (sb) => sb.from("direct_sales").select("id,cliente,precio_total,pagado,estado,entrega_estimada").not("estado", "in", "(cancelada,cotizacion)")),
     // Disputas ABIERTAS (en mediación); los contracargos ya resueltos no cuentan.
-    leer(supabase.from("v_pagos").select("order_id,neto_efectivo").eq("en_disputa", true).eq("status", "in_mediation")),
-    leer(supabase.rpc("margenes_productos", { p_dias: 60 })),
-    mesOro ? leer(supabase.rpc("cierre_utilidad", { p_mes: mesOro })) : Promise.resolve({ data: null }),
-    leer(supabase.from("gastos_mensuales").select("monto").eq("mes", mesGastos)),
-    leer(supabase.rpc("full_alertas", { p_desde: addDays(hoy, -60), p_hasta: hoy })),
-    leer(supabase.rpc("publicidad_sin_stock")),
-    leer(supabase.rpc("publicidad_tallas_agotadas")),
-    leer(supabase.rpc("liquidacion_sugerida")),
+    parte(panel, "disputas", (sb) => sb.from("v_pagos").select("order_id,neto_efectivo").eq("en_disputa", true).eq("status", "in_mediation")),
+    parte(panel, "margenes", (sb) => sb.rpc("margenes_productos", { p_dias: 60 })),
+    mesOro ? parte(panel, "cierre_oro", (sb) => sb.rpc("cierre_utilidad", { p_mes: mesOro })) : Promise.resolve({ data: null }),
+    parte(panel, "gastos_mes", (sb) => sb.from("gastos_mensuales").select("monto").eq("mes", mesGastos)),
+    parte(panel, "full", (sb) => sb.rpc("full_alertas", { p_desde: addDays(hoy, -60), p_hasta: hoy })),
+    parte(panel, "publicidad", (sb) => sb.rpc("publicidad_sin_stock")),
+    parte(panel, "tallas", (sb) => sb.rpc("publicidad_tallas_agotadas")),
+    parte(panel, "liquidacion", (sb) => sb.rpc("liquidacion_sugerida")),
   ]);
+  const porConfirmar = confirmarRes.data;
 
   const items: Item[] = [];
 
