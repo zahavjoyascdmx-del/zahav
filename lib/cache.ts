@@ -50,7 +50,7 @@ function claveDe(q: Consulta): string | null {
 }
 
 /** ¿El usuario de esta visita está autorizado? Se revisa una vez por visita y se recuerda 10 minutos por correo. */
-const autorizado = cache(async (): Promise<boolean> => {
+export const autorizado = cache(async (): Promise<boolean> => {
   const sb = await createClient();
   const { data } = await sb.auth.getClaims();
   const email = String(data?.claims?.email ?? "").toLowerCase();

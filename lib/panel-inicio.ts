@@ -1,7 +1,8 @@
 import "server-only";
 import { cache } from "react";
+import { unstable_cache } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { leer, unaVezPorVentana } from "@/lib/cache";
+import { autorizado, leer, TAG_DATOS, unaVezPorVentana } from "@/lib/cache";
 import { todayCdmx } from "@/lib/format";
 import { mesAnterior } from "@/lib/reporte";
 
@@ -14,10 +15,18 @@ import { mesAnterior } from "@/lib/reporte";
  *
  * Cada parte trae exactamente lo que traía su petición de antes. Si una parte falla (o la consulta entera), esa
  * parte se vuelve a pedir sola como antes (`respaldo`), así nada se queda en blanco por esto.
+ *
+ * Abrir al instante: los 2 paneles se guardan con "stale-while-revalidate". Al abrir la app se muestra lo último
+ * guardado sin esperar a la base; si tiene más de 5 minutos, Next lo vuelve a pedir en segundo plano y la página se
+ * actualiza sola unos segundos después (<RefrescarSiViejo>). Por qué: después de un rato sin uso, cada conexión
+ * nueva a la base chica tarda 2–4 s en "aprender" estas consultas (23-dic: 1.7 s y 3.9 s la primera vez, 0.2 s y
+ * 1.1 s después), y eso era lo que hacía lenta la apertura. Guardar algo en el ERP borra lo guardado (TAG_DATOS),
+ * así lo que tú cambias se ve de inmediato. Son solo 2 consultas, así que un refresco doble ocasional no satura la
+ * base (el problema del 17-dic con ~40 consultas, ver lib/cache.ts).
  */
 
 type Respuesta = { data: unknown; error: unknown };
-type Panel = { datos: Record<string, unknown> | null; error: unknown };
+type Panel = { datos: Record<string, unknown> | null; error: unknown; generado: number };
 
 /** Fecha de hoy y meses que usa el Resumen (mismas reglas que tenían las tarjetas). */
 export function fechasInicio() {
@@ -38,9 +47,25 @@ export function fechasInicio() {
 
 async function pedir(rpc: string, args: Record<string, unknown>): Promise<Panel> {
   const supabase = await createClient();
-  const { data, error } = await leer(supabase.rpc(rpc, args));
-  if (error || !data || typeof data !== "object") return { datos: null, error: error ?? "sin datos" };
-  return { datos: data as Record<string, unknown>, error: null };
+  const directo = async () => {
+    const { data, error } = await supabase.rpc(rpc, args);
+    if (error || !data || typeof data !== "object") throw error ?? new Error("sin datos"); // un error no se guarda
+    return { datos: data as Record<string, unknown>, generado: Date.now() };
+  };
+  try {
+    // Sin usuario autorizado no se guarda nada: va directo con su sesión (la base igual lo rechaza).
+    const r = (await autorizado())
+      ? await unstable_cache(directo, ["erp-panel-v1", rpc, JSON.stringify(args)], { revalidate: 300, tags: [TAG_DATOS] })()
+      : await directo();
+    return { ...r, error: null };
+  } catch (error) {
+    return { datos: null, error, generado: Date.now() };
+  }
+}
+
+/** Segundos desde que se armó el panel del Resumen (0 si se acaba de pedir). */
+export async function edadResumen(): Promise<number> {
+  return Math.max(0, Math.round((Date.now() - (await panelResumen()).generado) / 1000));
 }
 
 /** Tarjetas de ventas, ventas por día y por producto, stock, deuda, por liberar, "datos al día" y avisos. */

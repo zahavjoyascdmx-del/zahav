@@ -8,7 +8,8 @@ import { DatosAlDia } from "@/components/DatosAlDia";
 import { AlertaInsumos } from "@/components/AlertaInsumos";
 import { AlertaMeli } from "@/components/AlertaMeli";
 import { addDays, fechaCorta, fechaHora, mxn, num, todayCdmx } from "@/lib/format";
-import { panelResumen, parte } from "@/lib/panel-inicio";
+import { edadResumen, panelResumen, parte } from "@/lib/panel-inicio";
+import { RefrescarSiViejo } from "@/components/RefrescarSiViejo";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +36,7 @@ export default async function Home() {
       .then((r) => ({ data: ((r.data ?? []) as { net_received_amount: number | null }[]).reduce((a, x) => a + Number(x.net_received_amount ?? 0), 0), error: r.error }))),
   ]);
   const porLiberar = Number(liberarRes.data ?? 0);
+  const edad = await edadResumen();
 
   const resumenes = res.map((r) => (r.data?.[0] ?? { ordenes: 0, piezas: 0, venta: 0, comision: 0, envio: 0, canceladas: 0, ret_iva: 0, ret_isr: 0, cupon: 0, neto_recibido: 0, con_pago: 0 }) as Resumen);
   const stockRows = (stock.data ?? []) as { available: number; item_status: string; producto: string | null }[];
@@ -52,6 +54,7 @@ export default async function Home() {
           <h1>Resumen</h1>
           <div className="muted">Datos reales de Mercado Libre</div>
           <DatosAlDia />
+          <RefrescarSiViejo edad={edad} />
         </div>
       </div>
 
