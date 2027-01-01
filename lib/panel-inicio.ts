@@ -23,6 +23,10 @@ import { mesAnterior } from "@/lib/reporte";
  * 1.1 s después), y eso era lo que hacía lenta la apertura. Guardar algo en el ERP borra lo guardado (TAG_DATOS),
  * así lo que tú cambias se ve de inmediato. Son solo 2 consultas, así que un refresco doble ocasional no satura la
  * base (el problema del 17-dic con ~40 consultas, ver lib/cache.ts).
+ *
+ * La llave de lo guardado NO lleva la fecha: si la llevara, la primera apertura de cada día no encontraría nada y
+ * esperaría a la base en frío (23-dic: 7.6 s + 5.4 s). Con la llave fija se muestra lo último guardado (aunque sea
+ * de ayer, con el aviso "Actualizando…") y el refresco en segundo plano ya pide con la fecha de hoy.
  */
 
 type Respuesta = { data: unknown; error: unknown };
@@ -55,7 +59,7 @@ async function pedir(rpc: string, args: Record<string, unknown>): Promise<Panel>
   try {
     // Sin usuario autorizado no se guarda nada: va directo con su sesión (la base igual lo rechaza).
     const r = (await autorizado())
-      ? await unstable_cache(directo, ["erp-panel-v1", rpc, JSON.stringify(args)], { revalidate: 300, tags: [TAG_DATOS] })()
+      ? await unstable_cache(directo, ["erp-panel-v2", rpc], { revalidate: 300, tags: [TAG_DATOS] })()
       : await directo();
     return { ...r, error: null };
   } catch (error) {

@@ -8,7 +8,7 @@ import { DatosAlDia } from "@/components/DatosAlDia";
 import { AlertaInsumos } from "@/components/AlertaInsumos";
 import { AlertaMeli } from "@/components/AlertaMeli";
 import { addDays, fechaCorta, fechaHora, mxn, num, todayCdmx } from "@/lib/format";
-import { edadResumen, panelResumen, parte } from "@/lib/panel-inicio";
+import { edadResumen, panelPendientes, panelResumen, parte } from "@/lib/panel-inicio";
 import { RefrescarSiViejo } from "@/components/RefrescarSiViejo";
 
 export const dynamic = "force-dynamic";
@@ -24,7 +24,10 @@ export default async function Home() {
     { label: "Mes actual", desde: hoy.slice(0, 8) + "01", hasta: hoy },
   ];
   // Todo el Resumen sale de una sola consulta (ver lib/panel-inicio.ts); cada parte tiene su consulta de respaldo.
+  // Los Pendientes se piden YA, al mismo tiempo (se muestran más abajo con Suspense y reusan esta misma petición):
+  // antes se pedían hasta que terminaba el Resumen y los tiempos se sumaban.
   const panel = panelResumen();
+  void panelPendientes();
   const [res, dias, prods, stock, deudaRes, liberarRes] = await Promise.all([
     Promise.all(rangos.map((r, i) => parte<Resumen[]>(panel, ["resumen_hoy", "resumen_7", "resumen_30", "resumen_mes"][i], (sb) => sb.rpc("ventas_resumen", { p_desde: r.desde, p_hasta: r.hasta })))),
     parte(panel, "dias", (sb) => sb.rpc("ventas_por_dia", { p_desde: addDays(hoy, -13), p_hasta: hoy })),
